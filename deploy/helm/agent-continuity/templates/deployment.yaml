@@ -99,6 +99,9 @@ spec:
             - configMapRef:
                 name: {{ include "agent-continuity.fullname" . }}-config
           env:
+            {{- if .Values.bots.existingSecret }}
+            - {name: CONTINUITY_BOT_CONFIG_FILE, value: /run/bots/config.json}
+            {{- end }}
             {{- if .Values.workflows.existingSecret }}
             - {name: CONTINUITY_WORKFLOW_CONFIG_FILE, value: /run/workflows/config.json}
             {{- end }}
@@ -186,6 +189,9 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
+            {{- if .Values.bots.existingSecret }}
+            - {name: bot-secrets, mountPath: /run/bots, readOnly: true}
+            {{- end }}
             {{- if .Values.workflows.existingSecret }}
             - {name: workflow-secrets, mountPath: /run/workflows, readOnly: true}
             {{- end }}
@@ -216,6 +222,10 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
+        {{- if .Values.bots.existingSecret }}
+        - name: bot-secrets
+          secret: {secretName: {{ .Values.bots.existingSecret }}, defaultMode: 0440}
+        {{- end }}
         {{- if .Values.workflows.existingSecret }}
         - name: workflow-secrets
           secret: {secretName: {{ .Values.workflows.existingSecret }}, defaultMode: 0440}

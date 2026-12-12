@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"errors"
-	"github.com/agent-continuity/agent-continuity-master/internal/operations"
-	"github.com/jackc/pgx/v5"
 	"time"
+
+	"github.com/agent-continuity/agent-continuity-master/internal/operations"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
+	"github.com/jackc/pgx/v5"
 )
 
 func scanOperation(row pgx.Row) (r operations.Record, err error) {
@@ -86,6 +88,43 @@ func (s *Store) SaveOperation(ctx context.Context, r operations.Record, version 
 	}
 	if n != 1 {
 		return operations.ErrConflict
+	}
+	if b := r.Budget; b != nil {
+		if r.Bot != nil || version == 0 {
+			return operations.ErrInvalid
+		}
+		k := plans.Scope(b.Account, b.Org)
+		v, err := limits(ctx, tx, k, s.now())
+		if err != nil {
+			return err
+		}
+		if b.Reserve && !b.Day.UTC().Truncate(24*time.Hour).Equal(v.Reset.Add(-24*time.Hour)) {
+			return plans.ErrBudget
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO plan_daily(scope,day,model_tokens,cost_micros)
+    SELECT $1,$2::date,greatest($3::bigint,0),greatest($4::bigint,0)
+    WHERE NOT $5::boolean OR ($3<=$6::bigint AND $4<=$7::bigint)
+    ON CONFLICT(scope,day) DO UPDATE SET model_tokens=plan_daily.model_tokens+$3,cost_micros=plan_daily.cost_micros+$4
+    WHERE NOT $5 OR (plan_daily.model_tokens+$3<=$6 AND plan_daily.cost_micros+$4<=$7)`, k, b.Day.UTC().Format("2006-01-02"), b.Tokens, b.Cost, b.Reserve, v.Effective.Tokens, v.Effective.Cost)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return plans.ErrBudget
+		}
+	}
+	if b := r.Bot; b != nil {
+		if version != 0 {
+			return operations.ErrInvalid
+		}
+		if err = charge(ctx, tx, plans.Scope(b.Account, b.Org), s.now(), b); err != nil {
+			return err
+		}
+	}
+	if b := r.ReleaseBot; b != nil {
+		if _, err = tx.Exec(ctx, `UPDATE plan_daily SET replies=greatest(0,replies-1) WHERE scope=$1 AND day=$2`, plans.Scope(b.Account, b.Org), b.Day.UTC().Format("2006-01-02")); err != nil {
+			return err
+		}
 	}
 	for _, u := range r.Usage {
 		if _, err = tx.Exec(ctx, `INSERT INTO usage_records(usage_id,account_id,organization_id,metric,quantity,unit,resource_id,idempotency_key,metadata,recorded_at) VALUES($1,$2,NULLIF($3,''),$4,$5,$6,NULLIF($7,''),$8,$9,$10) ON CONFLICT(account_id,metric,idempotency_key) DO NOTHING`, u.ID, u.AccountID, u.OrganizationID, u.Metric, u.Quantity, u.Unit, u.ResourceID, u.IdempotencyKey, []byte(u.Metadata), u.RecordedAt); err != nil {

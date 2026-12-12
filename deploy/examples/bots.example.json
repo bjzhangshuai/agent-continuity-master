@@ -1,0 +1,228 @@
+{
+  "allow_live": true,
+  "models": {
+    "basic": {
+      "driver": "openai",
+      "name": "replace-with-chat-model",
+      "url": "https://model.example.invalid/v1/chat/completions",
+      "token_file": "/run/bots/basic-key",
+      "input_micros_per_1k": 1000,
+      "output_micros_per_1k": 2000,
+      "media": [
+        "image",
+        "audio",
+        "pdf"
+      ]
+    },
+    "specialist": {
+      "driver": "anthropic",
+      "name": "replace-with-domain-model",
+      "url": "https://model.example.invalid/v1/messages",
+      "token_file": "/run/bots/specialist-key",
+      "input_micros_per_1k": 3000,
+      "output_micros_per_1k": 6000,
+      "media": [
+        "image",
+        "pdf"
+      ],
+      "domains": [
+        "software",
+        "软件",
+        "数据库"
+      ]
+    },
+    "multimedia": {
+      "driver": "gemini",
+      "name": "replace-with-multimodal-model",
+      "url": "https://model.example.invalid/v1beta/models/replace-with-multimodal-model:generateContent",
+      "token_file": "/run/bots/multimedia-key",
+      "input_micros_per_1k": 2000,
+      "output_micros_per_1k": 4000,
+      "media": [
+        "image",
+        "audio",
+        "video",
+        "pdf"
+      ]
+    }
+  },
+  "bots": {
+    "companion": {
+      "platform": "api",
+      "role": "companion",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-private-task",
+      "memory": true
+    },
+    "support": {
+      "platform": "telegram",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-support-task",
+      "room": "-1001234567890",
+      "group": true,
+      "mention": "@example_bot",
+      "secret_file": "/run/bots/telegram-webhook",
+      "token_file": "/run/bots/telegram-token",
+      "managed": true,
+      "receive_media": false
+    },
+    "expert": {
+      "platform": "slack",
+      "role": "expert",
+      "model": "specialist",
+      "domain": "software engineering",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-expert-task",
+      "team": "T_EXAMPLE",
+      "room": "C_EXAMPLE",
+      "group": true,
+      "mention": "<@U_EXAMPLE>",
+      "secret_file": "/run/bots/slack-signing",
+      "token_file": "/run/bots/slack-token",
+      "managed": true
+    },
+    "channel-wechat": {
+      "platform": "wechat",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-wechat-task",
+      "room": "replace-with-wechat-room",
+      "app_id": "replace-with-wechat-app",
+      "secret_file": "/run/bots/wechat-secret",
+      "token_file": "/run/bots/wechat-token",
+      "aes_file": "/run/bots/wechat-aes",
+      "managed": true
+    },
+    "channel-wecom": {
+      "platform": "wecom",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-wecom-task",
+      "room": "replace-with-wecom-room",
+      "app_id": "replace-with-wecom-app",
+      "secret_file": "/run/bots/wecom-secret",
+      "token_file": "/run/bots/wecom-token",
+      "aes_file": "/run/bots/wecom-aes",
+      "agent_id": "1000001",
+      "managed": true
+    },
+    "channel-qq": {
+      "platform": "qq",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-qq-task",
+      "room": "replace-with-qq-room",
+      "app_id": "replace-with-qq-app",
+      "secret_file": "/run/bots/qq-secret",
+      "token_file": "/run/bots/qq-token",
+      "group": true,
+      "mention": "@example",
+      "managed": true
+    },
+    "channel-dingtalk": {
+      "platform": "dingtalk",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-dingtalk-task",
+      "room": "replace-with-dingtalk-room",
+      "app_id": "replace-with-dingtalk-app",
+      "secret_file": "/run/bots/dingtalk-secret",
+      "token_file": "/run/bots/dingtalk-token",
+      "group": true,
+      "mention": "@example",
+      "managed": true
+    },
+    "channel-feishu": {
+      "platform": "feishu",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-feishu-task",
+      "room": "replace-with-feishu-room",
+      "app_id": "replace-with-feishu-app",
+      "secret_file": "/run/bots/feishu-secret",
+      "token_file": "/run/bots/feishu-token",
+      "group": true,
+      "mention": "@_user_1",
+      "verify_file": "/run/bots/feishu-verify",
+      "managed": true
+    },
+    "channel-discord": {
+      "platform": "discord",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-discord-task",
+      "room": "replace-with-discord-room",
+      "app_id": "replace-with-discord-app",
+      "secret_file": "/run/bots/discord-secret",
+      "token_file": "/run/bots/discord-token",
+      "group": true,
+      "mention": "/ask",
+      "managed": true
+    },
+    "channel-line": {
+      "platform": "line",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-line-task",
+      "room": "replace-with-line-room",
+      "app_id": "replace-with-line-app",
+      "secret_file": "/run/bots/line-secret",
+      "token_file": "/run/bots/line-token",
+      "managed": true,
+      "receive_media": false
+    },
+    "channel-whatsapp": {
+      "platform": "whatsapp",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-whatsapp-task",
+      "room": "replace-with-whatsapp-room",
+      "app_id": "replace-with-whatsapp-app",
+      "secret_file": "/run/bots/whatsapp-secret",
+      "token_file": "/run/bots/whatsapp-token",
+      "verify_file": "/run/bots/whatsapp-verify",
+      "graph_version": "v22.0",
+      "managed": true
+    },
+    "channel-messenger": {
+      "platform": "messenger",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-messenger-task",
+      "room": "replace-with-messenger-room",
+      "app_id": "replace-with-messenger-app",
+      "secret_file": "/run/bots/messenger-secret",
+      "token_file": "/run/bots/messenger-token",
+      "verify_file": "/run/bots/messenger-verify",
+      "graph_version": "v22.0",
+      "managed": true
+    },
+    "channel-teams": {
+      "platform": "teams",
+      "role": "assistant",
+      "model": "basic",
+      "owner": "replace-with-account-id",
+      "task": "replace-with-teams-task",
+      "room": "replace-with-teams-room",
+      "app_id": "replace-with-teams-app",
+      "secret_file": "/run/bots/teams-jwks.json",
+      "token_file": "/run/bots/teams-token",
+      "team": "replace-with-tenant-id",
+      "service_url": "https://smba.trafficmanager.net/amer/",
+      "managed": true
+    }
+  },
+  "studio_enabled": true
+}

@@ -159,6 +159,7 @@ type ExecutionReport struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 type ContinuityPackage struct {
+	BotTurns         []BotTurn          `json:"bot_turns,omitempty"`
 	ExecutionReports []ExecutionReport  `json:"execution_reports,omitempty"`
 	ProtocolVersion  string             `json:"protocol_version"`
 	SchemaVersion    string             `json:"schema_version"`

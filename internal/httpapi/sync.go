@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agent-continuity/agent-continuity-master/internal/auth"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
 )
@@ -141,6 +142,11 @@ func (s *Server) syncPush(w http.ResponseWriter, r *http.Request) {
 			response.Acknowledgements = append(response.Acknowledgements, ack)
 			continue
 		}
+		if err = s.pace(r, value.TaskID, value); err != nil {
+			ack.ErrorCode, ack.ErrorMessage = "storage_error", "transfer interrupted"
+			response.Acknowledgements = append(response.Acknowledgements, ack)
+			continue
+		}
 		result, err := s.store.AppendEvent(r.Context(), value)
 		if err != nil {
 			ack.ErrorCode, ack.ErrorMessage = syncStorageCode(err), err.Error()
@@ -234,6 +240,10 @@ func (s *Server) syncPull(w http.ResponseWriter, r *http.Request) {
 			devices[device.ID] = device
 		}
 		response.Batches = append(response.Batches, protocol.SyncTaskBatch{Task: task, Events: items, ArtifactManifests: visibleManifests, NextCursor: eventCursor(items, cursor.After), HasMore: hasMore})
+		if err = s.pace(r, cursor.TaskID, response.Batches[len(response.Batches)-1]); err != nil {
+			writeStorageError(w, err)
+			return
+		}
 	}
 	for _, device := range devices {
 		response.Devices = append(response.Devices, device)
@@ -327,6 +337,10 @@ func (s *Server) reconcileTask(w http.ResponseWriter, r *http.Request) {
 		writeStorageError(w, err)
 		return
 	}
+	if err := s.pace(r, input.TaskID, missing); err != nil {
+		writeStorageError(w, err)
+		return
+	}
 	s.metricSet.Conflicts.Add(uint64(len(conflicts)))
 	succeeded = true
 	writeJSON(w, http.StatusOK, protocol.ReconcileResult{TaskID: input.TaskID, ServerHeadIDs: task.HeadEventIDs, ServerCursor: serverCursor, MissingEvents: missing, OpenConflicts: conflicts})
@@ -356,6 +370,8 @@ func containsString(values []string, wanted string) bool {
 
 func syncStorageCode(err error) string {
 	switch {
+	case errors.Is(err, plans.ErrMessages):
+		return "message_quota_exceeded"
 	case errors.Is(err, storage.ErrSequenceReplay):
 		return "sequence_replay"
 	case errors.Is(err, storage.ErrDeviceRevoked):

@@ -94,6 +94,18 @@ class Client:
     def get_settlement(self, transaction_id: str) -> dict[str, Any]:
         return self.request("GET", f"/v1/commerce/settlements/{quote(transaction_id, safe='')}")
 
+    def plans(self, organization_id: str = "") -> dict[str, Any]:
+        return self.request("GET", "/v1/billing/plans?organization_id=" + quote(organization_id, safe=""))
+
+    def order_plan(self, order: Mapping[str, Any], key: str) -> dict[str, Any]:
+        return self.request("POST", "/v1/billing/plan-orders", order, extra_headers={"Idempotency-Key": key})
+
+    def submit_bot(self, task: str, bot: str, text: str, key: str, attachments: list[dict[str, str]] | None = None) -> dict[str, Any]:
+        return self.request("POST", f"/v1/tasks/{quote(task, safe='')}/bots/{quote(bot, safe='')}/messages", {"text": text, "attachments": attachments or []}, extra_headers={"Idempotency-Key": key})
+
+    def bot_turn(self, task: str, turn: str) -> dict[str, Any]:
+        return self.request("GET", f"/v1/tasks/{quote(task, safe='')}/bot-turns/{quote(turn, safe='')}")
+
     def list_invoices(self) -> dict[str, Any]:
         return self.request("GET", "/v1/billing/invoices?limit=200")
 

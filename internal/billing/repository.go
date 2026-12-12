@@ -3,8 +3,10 @@ package billing
 import (
 	"context"
 	"errors"
-	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
+	"reflect"
 	"time"
+
+	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
 )
 
 var ErrNotFound = errors.New("billing record not found")
@@ -24,6 +26,11 @@ type Repository interface {
 }
 
 func SameRequest(a, b protocol.BillingInvoice) bool {
+	if a.SourceKind == "plan" || b.SourceKind == "plan" {
+		if a.PriceBook != b.PriceBook || !reflect.DeepEqual(a.Plan, b.Plan) || !reflect.DeepEqual(a.Lines, b.Lines) {
+			return false
+		}
+	}
 	if a.SourceID != "" || b.SourceID != "" {
 		return a.AccountID == b.AccountID && a.BillingAccountID == b.BillingAccountID && a.OrganizationID == b.OrganizationID && a.SourceID == b.SourceID && a.SourceKind == b.SourceKind && a.AmountMinor == b.AmountMinor && a.Currency == b.Currency && a.TestMode == b.TestMode
 	}

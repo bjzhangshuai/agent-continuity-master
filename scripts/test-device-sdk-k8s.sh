@@ -42,7 +42,8 @@ cd "$repository_dir"
 make build >/dev/null
 producer=$(CONTINUITY_E2E_URL="$base_url" CONTINUITY_E2E_TOKEN="$access_token" CONTINUITY_E2E_ACCOUNT_ID="$account_id" PYTHONPATH=sdk/python/src python3 tests/device-e2e/python_producer.py)
 task_id=$(printf %s "$producer" | jq -r .task_id)
-consumer=$(CONTINUITY_E2E_URL="$base_url" CONTINUITY_E2E_TOKEN="$access_token" CONTINUITY_E2E_ACCOUNT_ID="$account_id" CONTINUITY_E2E_TASK_ID="$task_id" node tests/device-e2e/typescript_consumer.mjs)
+turn_id=$(printf %s "$producer" | jq -r .turn_id)
+consumer=$(CONTINUITY_E2E_TURN_ID="$turn_id" CONTINUITY_E2E_URL="$base_url" CONTINUITY_E2E_TOKEN="$access_token" CONTINUITY_E2E_ACCOUNT_ID="$account_id" CONTINUITY_E2E_TASK_ID="$task_id" node tests/device-e2e/typescript_consumer.mjs)
 
 event_count=$(curl --fail --silent --show-error "$base_url/v1/tasks/$task_id/events?include_payload=true" -H "Authorization: Bearer $access_token" | jq '.events | length')
 test "$event_count" -ge 2

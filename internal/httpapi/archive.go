@@ -204,7 +204,7 @@ func (s *Server) downloadStorageJob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="archive-content"`)
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-SHA256", j.ContentHash)
-	http.ServeContent(w, r, "archive-content", j.UpdatedAt, f)
+	http.ServeContent(pacedWriter{w, transfer{ctx: r.Context(), store: s.store, account: j.AccountID, org: j.OrganizationID, w: w}}, r, "archive-content", j.UpdatedAt, f)
 }
 func (s *Server) openArtifactContent(r *http.Request, a protocol.Artifact) (*os.File, bool, error) {
 	err := s.artifacts.Verify(a.StorageRef, a.ContentHash)

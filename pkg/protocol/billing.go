@@ -4,6 +4,7 @@ import "time"
 
 // Money is always expressed in currency minor units; no floating-point money.
 type UsageTotal struct {
+	Included int64  `json:"included,omitempty"`
 	Metric   string `json:"metric"`
 	Unit     string `json:"unit"`
 	Quantity int64  `json:"quantity"`
@@ -19,6 +20,7 @@ type BillingRate struct {
 }
 
 type BillingLine struct {
+	Included int64 `json:"included,omitempty"`
 	BillingRate
 	Quantity    int64 `json:"quantity"`
 	Records     int64 `json:"records"`
@@ -26,6 +28,7 @@ type BillingLine struct {
 }
 
 type BillingInvoice struct {
+	Plan                *Plan         `json:"plan_snapshot,omitempty"`
 	SourceKind          string        `json:"source_kind,omitempty"`
 	SourceID            string        `json:"source_id,omitempty"`
 	IssuedBy            string        `json:"issued_by,omitempty"`

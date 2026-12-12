@@ -615,15 +615,9 @@ async function loadBilling() {
     renderItems($("billing-accounts"), accounts, (item) => {
       const node = el("div", "", "feed-item billing-account-card");
       const heading = el("div", "", "billing-account-heading");
-      heading.append(el("strong", `${planLabel(item.plan)} ${tr("套餐", "plan")}`), pill(billingStatusLabel(item.status), "healthy"));
+      heading.append(el("strong", `${planLabel(item.plan)} ${tr("账户类型", "account type")}`), pill(billingStatusLabel(item.status), "healthy"));
       const period = el("p", tr(`计费周期：${formatDate(item.current_period_start)} 至 ${formatDate(item.current_period_end)} · 币种 ${item.currency}`, `Billing period: ${formatDate(item.current_period_start)} to ${formatDate(item.current_period_end)} · ${item.currency}`), "muted");
-      const limits = el("div", "", "billing-limits");
-      Object.entries(item.limits || {}).forEach(([key, value]) => {
-        const limit = el("div", "", "billing-limit");
-        limit.append(el("span", limitLabel(key), "meta"), el("strong", formatLimit(key, value)));
-        limits.append(limit);
-      });
-      node.append(heading, period, limits);
+      node.append(heading, period);
       return node;
     });
     const aggregates = Object.entries(usage.reduce((result, item) => {

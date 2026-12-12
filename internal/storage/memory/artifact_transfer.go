@@ -112,6 +112,9 @@ func (s *Store) CompleteArtifactUpload(_ context.Context, uploadID string, artif
 	if old, ok := s.artifacts[key]; ok && artifact.ParentVersionID != old.VersionID {
 		return storage.ErrAlreadyExists
 	}
+	if err := s.reserveCloud(artifact); err != nil {
+		return err
+	}
 	s.artifacts[key] = cloneArtifact(artifact)
 	s.artifactVersions[key] = append(s.artifactVersions[key], cloneArtifact(artifact))
 	now := completedAt.UTC()

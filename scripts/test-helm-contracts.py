@@ -3,6 +3,7 @@
 from pathlib import Path
 import subprocess
 import hashlib
+import json
 import yaml
 # Kubernetes YAML accepts a bare '=' enum value in Prometheus CRDs as a string.
 yaml.SafeLoader.add_constructor('tag:yaml.org,2002:value', lambda loader, node: loader.construct_scalar(node))
@@ -28,6 +29,22 @@ for profile in ('dev','staging','production'):
     changed_api=next(d for d in changed if d and d['kind']=='Deployment' and d['metadata']['name']=='agent-continuity')
     assert changed_api['spec']['template']['metadata']['annotations']['checksum/secrets']!=api['metadata']['annotations']['checksum/secrets']
     print(profile+': configuration, secret rollout, workers, network and monitoring PASS')
+# The catalog is public. Only the API may mount model and chat credentials.
+plan_values=ROOT/'deploy/examples/plans-values.yaml'
+plans=render('production','-f',str(plan_values),'--set','bots.existingSecret=bot-credentials')
+cm=next(d['data'] for d in plans if d and d['kind']=='ConfigMap' and 'CONTINUITY_PLAN_CONFIG' in d.get('data',{}))
+assert json.loads(cm['CONTINUITY_PLAN_CONFIG'])==yaml.safe_load(plan_values.read_text())['plans']['catalog']
+assert 'CONTINUITY_BOT_CONFIG' not in cm
+for resource in plans:
+    if not resource or resource['kind']!='Deployment': continue
+    spec=resource['spec']['template']['spec']
+    server=resource['metadata']['name']=='agent-continuity'
+    assert any(v.get('secret',{}).get('secretName')=='bot-credentials' for v in spec.get('volumes',[]))==server
+    assert any(m.get('mountPath')=='/run/bots' and m['readOnly'] for m in spec['containers'][0].get('volumeMounts',[]))==server
+    assert any(e.get('name')=='CONTINUITY_BOT_CONFIG_FILE' and e['value']=='/run/bots/config.json' for e in spec['containers'][0].get('env',[]))==server
+mixed=subprocess.run(['helm','template','test',str(CHART),'-f',str(ROOT/'deploy/environments/dev/values.yaml'),'--set','bots.existingSecret=bot-credentials'],capture_output=True)
+assert mixed.returncode!=0,'demo bot plus live credential accepted'
+print('plans, API-only bot Secret and mode separation PASS')
 bad=subprocess.run(['helm','template','test',str(CHART),'-f',str(ROOT/'deploy/environments/dev/values.yaml'),'--set','archive.workerReplicas=2'],capture_output=True)
 assert bad.returncode!=0,'multi-worker RWO was accepted'
 keda=render('production','--set','archive.autoscaling.enabled=false','--set','archive.queueAutoscaling.enabled=true','--set','archive.queueAutoscaling.serverAddress=https://prometheus.example.internal')

@@ -28,6 +28,7 @@ import (
 	"github.com/agent-continuity/agent-continuity-master/internal/httpapi"
 	"github.com/agent-continuity/agent-continuity-master/internal/objectstore"
 	"github.com/agent-continuity/agent-continuity-master/internal/payments"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	pgstore "github.com/agent-continuity/agent-continuity-master/internal/storage/postgres"
 	"github.com/agent-continuity/agent-continuity-master/pkg/client"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
@@ -143,6 +144,19 @@ func TestArchiveJetStreamTransaction(t *testing.T) {
 	}
 	if _, err = sdk.UploadContent(ctx, task.ID, "conversation", "v1", "对话.md", "text/markdown", []byte("changed"), ""); err == nil {
 		t.Fatal("immutable version was overwritten")
+	}
+	space, err := store.PlanStatus(ctx, account.ID, org.ID)
+	if err != nil || space.Reserved != int64(len(payload)) {
+		t.Fatalf("duplicate reservation: %+v %v", space, err)
+	}
+	excess := a
+	excess.ID = "over-capacity"
+	excess.Size = space.Effective.CloudBytes
+	if err = store.PutArtifact(ctx, excess); !errors.Is(err, plans.ErrCloud) {
+		t.Fatalf("storage gate %v", err)
+	}
+	if _, err = store.GetArtifact(ctx, task.ID, excess.ID); err == nil {
+		t.Fatal("quota failure left a manifest")
 	}
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	device := protocol.Device{ID: newID("device"), AccountID: account.ID, Name: "SDK", PublicKey: base64.RawURLEncoding.EncodeToString(pub), EncryptionPublicKey: base64.RawURLEncoding.EncodeToString(make([]byte, 32)), CreatedAt: now}
@@ -404,6 +418,10 @@ func TestArchiveJetStreamTransaction(t *testing.T) {
 	if _, err = sql.Exec(ctx, `UPDATE archive_jobs SET retain_until=now()-interval '1 day' WHERE job_id=$1`, j.ID); err != nil {
 		t.Fatal(err)
 	}
+	beforeDelete, err := store.PlanStatus(ctx, account.ID, org.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if err = sdk.Do(ctx, "POST", fmt.Sprintf("/v1/tasks/%s/storage-jobs/%d/delete", task.ID, j.ID), map[string]string{"confirm_hash": j.ContentHash, "reason": "delete integration test owned copy"}, nil); err != nil {
 			t.Fatal(err)
@@ -413,6 +431,10 @@ func TestArchiveJetStreamTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	j, _ = q.Get(ctx, j.ID)
+	afterDelete, err := store.PlanStatus(ctx, account.ID, org.ID)
+	if err != nil || afterDelete.Reserved != beforeDelete.Reserved-j.Size {
+		t.Fatalf("delete release %d -> %d, err %v", beforeDelete.Reserved, afterDelete.Reserved, err)
+	}
 	if j.State != "deleted" || j.DeletedAt == nil {
 		t.Fatal("delete receipt missing")
 	}

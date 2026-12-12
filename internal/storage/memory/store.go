@@ -13,12 +13,16 @@ import (
 
 	"github.com/agent-continuity/agent-continuity-master/internal/metering"
 	"github.com/agent-continuity/agent-continuity-master/internal/operations"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage"
 	"github.com/agent-continuity/agent-continuity-master/internal/tenancy"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
 )
 
 type Store struct {
+	policy                   plans.Policy
+	quotas                   map[string]*quota
+	spent                    map[string]int64
 	operations               map[string]operations.Record
 	tenancyControl           tenancy.Control
 	portalLogins             map[string]tenancy.Login
@@ -82,6 +86,7 @@ type Store struct {
 
 func New() *Store {
 	return &Store{
+		policy: plans.Policy{Free: plans.DefaultFree(), TestMode: true}, quotas: map[string]*quota{}, spent: map[string]int64{},
 		portalLogins: map[string]tenancy.Login{}, portalSessions: map[string]tenancy.Session{},
 		billingDocuments:  map[string]protocol.BillingDocument{},
 		treasuryDocuments: map[string]protocol.TreasuryDocument{},
@@ -321,10 +326,22 @@ func (s *Store) AppendEvent(_ context.Context, event protocol.Event) (protocol.A
 		conflicts = append(conflicts, conflict)
 	}
 
-	s.nextSequence++
-	event.ServerSequence = s.nextSequence
 	event.ReceivedAtServer = s.now().UTC()
 	usage := metering.AcceptedEvent(event, task.AccountID, task.OrganizationID)
+	if usage.Metric == "sync.message" {
+		v, q := s.limits(task.AccountID, task.OrganizationID, event.ReceivedAtServer)
+		credit, err := plans.Credit(v)
+		if err != nil {
+			return protocol.AppendResult{}, err
+		}
+		if credit == "" {
+			q.used++
+		} else {
+			s.spent[credit]++
+		}
+	}
+	s.nextSequence++
+	event.ServerSequence = s.nextSequence
 	s.usageRecords[usage.ID] = usage
 	s.usageIdempotency[usage.AccountID+"\x00"+usage.Metric+"\x00"+usage.IdempotencyKey] = usage.ID
 	s.events[event.TaskID] = append(s.events[event.TaskID], cloneEvent(event))
@@ -443,6 +460,9 @@ func (s *Store) PutArtifact(_ context.Context, artifact protocol.Artifact) error
 		if artifact.ParentVersionID != old.VersionID {
 			return storage.ErrAlreadyExists
 		}
+	}
+	if err := s.reserveCloud(artifact); err != nil {
+		return err
 	}
 	s.artifacts[key] = cloneArtifact(artifact)
 	s.artifactVersions[key] = append(s.artifactVersions[key], cloneArtifact(artifact))

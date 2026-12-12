@@ -12,43 +12,52 @@ import (
 )
 
 type Config struct {
-	WorkflowConfigJSON   string
-	KMSConfigJSON        string
-	ArchiveConfigJSON    string
-	PaymentConfigJSON    string
-	TreasuryConfigJSON   string
-	BillingPriceBookJSON string
-	ListenAddress        string
-	Store                string
-	DatabaseURL          string
-	ArtifactDir          string
-	ArtifactBackend      string
-	S3Endpoint           string
-	S3Bucket             string
-	S3Region             string
-	S3AccessKey          string
-	S3SecretKey          string
-	S3SessionToken       string
-	S3AutoCreate         bool
-	JWTSecret            string
-	BootstrapToken       string
-	MasterKey            string
-	OTLPEndpoint         string
-	ServiceName          string
-	DataResidency        string
-	OIDCIssuer           string
-	OIDCAudience         string
-	OIDCJWKS             string
-	OIDCOrganizationID   string
-	OIDCAutoProvision    bool
-	SCIMBearerToken      string
-	SCIMOrganizationID   string
-	AutoMigrate          bool
-	ShutdownGrace        time.Duration
-	MaxBodyBytes         int64
+	PlanConfigJSON, BotConfigJSON string
+	WorkflowConfigJSON            string
+	KMSConfigJSON                 string
+	ArchiveConfigJSON             string
+	PaymentConfigJSON             string
+	TreasuryConfigJSON            string
+	BillingPriceBookJSON          string
+	ListenAddress                 string
+	Store                         string
+	DatabaseURL                   string
+	ArtifactDir                   string
+	ArtifactBackend               string
+	S3Endpoint                    string
+	S3Bucket                      string
+	S3Region                      string
+	S3AccessKey                   string
+	S3SecretKey                   string
+	S3SessionToken                string
+	S3AutoCreate                  bool
+	JWTSecret                     string
+	BootstrapToken                string
+	MasterKey                     string
+	OTLPEndpoint                  string
+	ServiceName                   string
+	DataResidency                 string
+	OIDCIssuer                    string
+	OIDCAudience                  string
+	OIDCJWKS                      string
+	OIDCOrganizationID            string
+	OIDCAutoProvision             bool
+	SCIMBearerToken               string
+	SCIMOrganizationID            string
+	AutoMigrate                   bool
+	ShutdownGrace                 time.Duration
+	MaxBodyBytes                  int64
 }
 
 func Load() (Config, error) {
+	planConfig, err := envOrFile("CONTINUITY_PLAN_CONFIG", "CONTINUITY_PLAN_CONFIG_FILE")
+	if err != nil {
+		return Config{}, err
+	}
+	botConfig, err := envOrFile("CONTINUITY_BOT_CONFIG", "CONTINUITY_BOT_CONFIG_FILE")
+	if err != nil {
+		return Config{}, err
+	}
 	workflowConfig, err := envOrFile("CONTINUITY_WORKFLOW_CONFIG", "CONTINUITY_WORKFLOW_CONFIG_FILE")
 	if err != nil {
 		return Config{}, err
@@ -109,7 +118,7 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	cfg := Config{WorkflowConfigJSON: workflowConfig, KMSConfigJSON: kmsConfig,
+	cfg := Config{PlanConfigJSON: planConfig, BotConfigJSON: botConfig, WorkflowConfigJSON: workflowConfig, KMSConfigJSON: kmsConfig,
 		ArchiveConfigJSON:    archiveConfig,
 		PaymentConfigJSON:    paymentConfig,
 		TreasuryConfigJSON:   treasuryConfig,

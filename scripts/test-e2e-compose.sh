@@ -15,6 +15,8 @@ master_key=$(openssl rand -base64 32 | tr '/+' '_-' | tr -d '=')
 minio_root_user="continuity$(openssl rand -hex 6)"
 minio_root_password=$(openssl rand -base64 32 | tr -d '\n')
 port=${CONTINUITY_E2E_PORT:-18080}
+export CONTINUITY_E2E_PAYMENT_CONFIG='{"demo_enabled":true,"allow_live":false,"public_base_url":"http://127.0.0.1:'"$port"'"}'
+export CONTINUITY_E2E_BOT_CONFIG='{"demo_enabled":true}'
 
 cleanup() {
   POSTGRES_PASSWORD="$postgres_password" CONTINUITY_JWT_SECRET="$jwt_secret" CONTINUITY_BOOTSTRAP_TOKEN="$bootstrap_token" CONTINUITY_MASTER_KEY="$master_key" MINIO_ROOT_USER="$minio_root_user" MINIO_ROOT_PASSWORD="$minio_root_password" CONTINUITY_PORT="$port" \

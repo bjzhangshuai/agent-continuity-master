@@ -13,6 +13,7 @@
   <script src="/portal.js" defer></script>
   <script src="/archive.js" defer></script>
   <script src="/workflows.js" defer></script>
+  <script src="/bots.js" defer></script>
 </head>
 <body>
   <header>
@@ -41,16 +42,24 @@
     <button class="tab" data-panel="tasks-panel" data-zh="任务" data-en="Tasks">任务</button>
     <button class="tab" data-panel="detail-panel" data-zh="连续性" data-en="Continuity">连续性</button>
     <button class="tab" data-panel="workspace-panel" data-zh="Agent 与工作区" data-en="Agents & Workspace">Agent 与工作区</button>
+    <button class="tab" data-panel="bots-panel" data-zh="机器人" data-en="Bots">机器人</button>
     <button class="tab" data-panel="security-panel" data-zh="安全" data-en="Security">安全</button>
     <button class="tab" data-panel="tenant-panel" data-zh="租户费用中心" data-en="Tenant billing">租户费用中心</button>
     <button class="tab" data-panel="platform-panel" data-zh="平台分级管理" data-en="Platform administration">平台分级管理</button>
-    <button class="tab" data-panel="billing-panel" data-zh="个人用量与原账单" data-en="Personal usage & legacy bills">个人用量与原账单</button>
+    <button class="tab" data-panel="billing-panel" data-zh="个人套餐与账单" data-en="Personal plans & billing">个人套餐与账单</button>
     <button class="tab" data-panel="treasury-panel" data-zh="收款与提现" data-en="Collections & Payouts">收款与提现</button>
     <button class="tab" data-panel="developer-panel" data-zh="开发者" data-en="Developer">开发者</button>
     <button class="tab" data-panel="marketplace-panel" data-zh="市场" data-en="Marketplace">市场</button>
     <button class="tab" data-panel="workflows-panel" data-zh="编排、分账与开票" data-en="Workflows & Settlement">编排、分账与开票</button>
   </nav>
   <main>
+    <section id="bots-panel" class="panel">
+      <div class="section-title">
+        <h2 data-zh="机器人工作台" data-en="Bot studio">机器人工作台</h2>
+        <div class="section-actions"><select id="bot-task" aria-label="Task"></select><button id="bot-refresh" data-zh="刷新" data-en="Refresh">刷新</button></div>
+      </div>
+      <div id="bot-root"></div>
+    </section>
     <section id="workflows-panel" class="panel">
       <div class="section-heading"><h2 data-zh="编排、分账与开票" data-en="Workflows & Settlement">编排、分账与开票</h2><button id="refresh-workflows" data-zh="刷新" data-en="Refresh">刷新</button></div>
       <p class="muted" data-zh="演示 Agent 与模拟票据会明确标注；实际收付款和正式开票需要配置服务商。" data-en="Demo agents and simulated invoices are labelled. Live collection and tax issuance need provider configuration.">演示 Agent 与模拟票据会明确标注；实际收付款和正式开票需要配置服务商。</p>
@@ -137,8 +146,9 @@
 
     <section id="billing-panel" class="panel">
       <div class="section-title"><div><span class="eyebrow">METERING</span><h2 data-zh="用量与计费" data-en="Usage & billing">用量与计费</h2><p class="muted" data-zh="查看幂等用量账本、套餐额度、计费周期和逐条资源计量。" data-en="Inspect the idempotent usage ledger, plan limits, billing periods, and resource-level meters.">查看幂等用量账本、套餐额度、计费周期和逐条资源计量。</p></div><div class="section-actions"><select id="billing-range" aria-label="计量时间范围"><option value="1" data-zh="最近 24 小时" data-en="Last 24 hours">最近 24 小时</option><option value="7" data-zh="最近 7 天" data-en="Last 7 days">最近 7 天</option><option value="30" selected data-zh="最近 30 天" data-en="Last 30 days">最近 30 天</option><option value="0" data-zh="全部时间" data-en="All time">全部时间</option></select><span id="billing-load-status" class="badge" data-zh="等待连接" data-en="Waiting for connection">等待连接</span><button id="refresh-billing" data-zh="刷新" data-en="Refresh">刷新</button></div></div>
+      <section class="card finance-section" id="plan-catalog" aria-live="polite"></section>
       <div id="billing-summary" class="stats billing-stats"><div class="card muted" data-zh="连接后加载计量摘要。" data-en="Connect to load metering summary.">连接后加载计量摘要。</div></div>
-      <div class="columns"><section class="card"><h3 data-zh="计费账户与套餐额度" data-en="Billing account & plan limits">计费账户与套餐额度</h3><div id="billing-accounts" class="feed empty" data-zh="尚未加载。" data-en="Not loaded.">尚未加载。</div></section><section class="card"><h3 data-zh="用量聚合" data-en="Usage rollup">用量聚合</h3><div id="billing-usage" class="feed empty" data-zh="尚未加载。" data-en="Not loaded.">尚未加载。</div></section></div>
+      <div class="columns"><section class="card"><h3 data-zh="计费账户" data-en="Billing account">计费账户</h3><div id="billing-accounts" class="feed empty" data-zh="尚未加载。" data-en="Not loaded.">尚未加载。</div></section><section class="card"><h3 data-zh="用量聚合" data-en="Usage rollup">用量聚合</h3><div id="billing-usage" class="feed empty" data-zh="尚未加载。" data-en="Not loaded.">尚未加载。</div></section></div>
       <section class="card finance-section"><div class="card-heading"><h3 data-zh="支付渠道" data-en="Payment providers">支付渠道</h3><span id="payment-mode" class="badge">等待连接</span></div><div id="payment-providers" class="provider-grid"></div><p class="muted" data-zh="商户密钥只存放在服务端 Secret；支付宝与 Alipay 为同一渠道。未配置渠道不可收款。" data-en="Merchant secrets remain server-side. Alipay is one provider. Unconfigured providers cannot collect money.">商户密钥只存放在服务端 Secret；支付宝与 Alipay 为同一渠道。未配置渠道不可收款。</p></section>
       <div id="finance-summary" class="finance-summary"></div>
       <div class="columns finance-section"><section class="card"><h3 data-zh="消费预览与出账" data-en="Consumption & invoicing">消费预览与出账</h3><p class="muted" data-zh="按完整时间窗口汇总全部用量，不受明细列表 1,000 条上限影响。金额与单价由服务端计算并冻结。" data-en="All usage in the window is billed, independent of the 1,000-row display limit. Prices and amounts are calculated and frozen server-side.">按完整时间窗口汇总全部用量，不受明细列表 1,000 条上限影响。金额与单价由服务端计算并冻结。</p><form id="invoice-form" class="invoice-form"><label><span data-zh="计费账户" data-en="Billing account">计费账户</span><select id="invoice-account" required></select></label><label><span data-zh="起始时间（包含）" data-en="From (inclusive)">起始时间（包含）</span><input id="invoice-from" type="datetime-local" required></label><label><span data-zh="结束时间（不包含）" data-en="To (exclusive)">结束时间（不包含）</span><input id="invoice-to" type="datetime-local" required></label><div class="section-actions"><button id="invoice-preview" type="submit" data-zh="预览消费费用" data-en="Preview charges">预览消费费用</button><button id="invoice-issue" type="button" disabled data-zh="确认生成账单" data-en="Issue invoice">确认生成账单</button></div></form><div id="invoice-quote" class="feed empty" data-zh="选择时间范围，先预览再出账。" data-en="Preview the selected period before issuing.">选择时间范围，先预览再出账。</div></section><section class="card"><div class="card-heading"><h3 data-zh="账单列表" data-en="Invoices">账单列表</h3><select id="invoice-status" aria-label="账单状态"><option value="" data-zh="全部状态" data-en="All statuses">全部状态</option><option value="open" data-zh="待支付" data-en="Open">待支付</option><option value="paid" data-zh="已支付" data-en="Paid">已支付</option><option value="refunded" data-zh="已退款" data-en="Refunded">已退款</option><option value="void" data-zh="已作废" data-en="Void">已作废</option><option value="disputed" data-zh="需核查" data-en="Needs review">需核查</option></select></div><div id="invoice-list" class="feed empty" data-zh="连接后加载账单。" data-en="Connect to load invoices.">连接后加载账单。</div></section></div>

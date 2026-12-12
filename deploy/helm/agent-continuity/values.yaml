@@ -47,6 +47,13 @@ archive:
       requests: {cpu: 25m, memory: 32Mi}
       limits: {cpu: 250m, memory: 128Mi}
 
+plans:
+  # Operator-defined catalog. The default catalog is available with test pricing only.
+  catalog: {}
+bots:
+  demoEnabled: false
+  # Read-only config.json and credentials under /run/bots
+  existingSecret: ""
 workflows:
   demoEnabled: false
   # config.json plus agent/gateway credentials; mounted at /run/workflows.

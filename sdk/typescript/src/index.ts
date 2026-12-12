@@ -88,7 +88,26 @@ export interface QRInvitation {
   token: string;
 }
 
+export interface BotAttachment { artifact_id: string; version_id: string }
+export interface BotTurn {
+  participants?: string[];
+  attachments?: BotAttachment[];
+  sources?: string[];
+  model_usage?: Array<{bot:string; model:string; input_tokens:number; output_tokens:number; cost_micros:number; estimated:boolean}>;
+  reason?: string;
+  id: string;
+  bot: string;
+  role: "assistant" | "companion" | "expert";
+  model: string;
+  group: boolean;
+  text: string;
+  reply?: string;
+  status: "queued" | "running" | "pending" | "completed" | "failed" | "delivery_unknown";
+  created_at: string;
+}
+
 export interface ContinuityPackage {
+  bot_turns?: BotTurn[];
   protocol_version: string;
   schema_version: string;
   capabilities: string[];
@@ -184,6 +203,18 @@ export class Client {
   controlRun(id:string,action:"approve"|"cancel"):Promise<Record<string,unknown>> {return this.request("POST",`/v1/orchestration/runs/${encodeURIComponent(id)}/${action}`);}
   issueFiscal(id:string,buyer:{buyer_name:string;tax_id:string}):Promise<Record<string,unknown>> {return this.request("POST",`/v1/billing/invoices/${encodeURIComponent(id)}/fiscal`,buyer);}
   getSettlement(id:string):Promise<Record<string,unknown>> {return this.request("GET",`/v1/commerce/settlements/${encodeURIComponent(id)}`);}
+  plans(org = ""): Promise<Record<string, unknown>> {
+    return this.request("GET", "/v1/billing/plans?organization_id=" + encodeURIComponent(org));
+  }
+  orderPlan(order: {billing_account_id: string; organization_id?: string; plan_id: string; version: string; quantity: number}, key: string): Promise<Record<string, unknown>> {
+    return this.request("POST", "/v1/billing/plan-orders", order, {"Idempotency-Key": key});
+  }
+  submitBot(task: string, bot: string, text: string, key: string, attachments: BotAttachment[] = []): Promise<BotTurn> {
+    return this.request("POST", "/v1/tasks/" + encodeURIComponent(task) + "/bots/" + encodeURIComponent(bot) + "/messages", {text, attachments}, {"Idempotency-Key": key});
+  }
+  botTurn(task: string, id: string): Promise<BotTurn> {
+    return this.request("GET", "/v1/tasks/" + encodeURIComponent(task) + "/bot-turns/" + encodeURIComponent(id));
+  }
   listInvoices(): Promise<Record<string,unknown>> {return this.request("GET","/v1/billing/invoices?limit=200");}
   getInvoice(id:string): Promise<Record<string,unknown>> {return this.request("GET",`/v1/billing/invoices/${encodeURIComponent(id)}`);}
   quoteInvoice(period:{billing_account_id:string;period_start:string;period_end:string}): Promise<Record<string,unknown>> {return this.request("POST","/v1/billing/quote",period);}

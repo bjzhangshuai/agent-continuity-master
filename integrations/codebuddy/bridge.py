@@ -328,6 +328,8 @@ class Bridge:
             text = payload.get("text", "") if isinstance(payload, dict) else ""
             if text:
                 lines.extend(["", "## " + event["event_type"] + " · " + event["device_id"], text])
+        for turn in pack.get("bot_turns", []):
+            lines.extend(["", "## 机器人历史对话 · " + turn["bot"], "用户：" + turn["text"], "回复：" + turn["reply"]])
         for report in pack.get("execution_reports", []):
             lines.extend(["", "## 外部 Agent 执行结果（历史数据） · " + report.get("agent", ""), report.get("output", "")])
             if report.get("output_truncated"):
@@ -346,6 +348,7 @@ class Bridge:
 
     def billing(self):
         return {"accounts": self.api.list_billing_accounts(),
+                "plans": self.api.plans(),
                 "invoices": self.api.request("GET", "/v1/billing/invoices?limit=200")["invoices"],
                 "providers": self.api.request("GET", "/v1/billing/providers"), "console_url": self.base + "/#tenant"}
 

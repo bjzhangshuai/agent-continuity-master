@@ -11,7 +11,7 @@ import (
 // AcceptedEvent must be persisted in the same transaction as a newly accepted
 // event. Replays return before this call. The task owner (or its organization)
 // pays; an invited collaborator must not receive a personal bill for that task.
-// This retains the existing api.mutation price, without adding a second charge.
+// Chat events consume the included quota or prepaid credits instead of API charges.
 func AcceptedEvent(event protocol.Event, owner, organization string) protocol.UsageRecord {
 	id := "usage_event_" + strings.TrimPrefix(protocol.Digest([]byte(event.EventID)), "sha256:")
 	metadata, _ := json.Marshal(map[string]string{
@@ -20,7 +20,12 @@ func AcceptedEvent(event protocol.Event, owner, organization string) protocol.Us
 		"provider_id": event.ProviderID, "agent_id": event.AgentID,
 		"metering_contract": "accepted-event/1",
 	})
+	metric, unit := "api.mutation", "operation"
+	switch event.Type {
+	case "human.message.created", "agent.message.created", "input.created", "output.created", "user.input", "agent.output":
+		metric, unit = "sync.message", "message"
+	}
 	return protocol.UsageRecord{ID: id, AccountID: owner, OrganizationID: organization,
-		Metric: "api.mutation", Quantity: 1, Unit: "operation", ResourceID: event.EventID,
+		Metric: metric, Quantity: 1, Unit: unit, ResourceID: event.EventID,
 		IdempotencyKey: id, Metadata: metadata, RecordedAt: event.ReceivedAtServer}
 }

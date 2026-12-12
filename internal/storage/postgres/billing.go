@@ -4,16 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
+
 	"github.com/agent-continuity/agent-continuity-master/internal/billing"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
 	"github.com/jackc/pgx/v5"
-	"time"
 )
 
 func (s *Store) SummarizeUsage(ctx context.Context, account, org string, from, to time.Time) ([]protocol.UsageTotal, error) {
-	rows, err := s.pool.Query(ctx, `SELECT metric,unit,SUM(quantity)::bigint,COUNT(*) FROM usage_records WHERE ($2<>'' OR account_id=$1) AND COALESCE(organization_id,'')=$2 AND recorded_at >= $3 AND recorded_at < $4 GROUP BY metric,unit
+	rows, err := s.pool.Query(ctx, `SELECT metric,unit,SUM(quantity)::bigint,COUNT(*),0::bigint FROM usage_records WHERE ($2<>'' OR account_id=$1) AND COALESCE(organization_id,'')=$2 AND recorded_at >= $3 AND recorded_at < $4 GROUP BY metric,unit
  UNION ALL
- SELECT 'storage.retained.byte_hours','byte_hour',floor(sum(size::numeric*EXTRACT(EPOCH FROM(LEAST(COALESCE(deleted_at,$4),$4)-GREATEST(stored_at,$3))))/3600)::bigint,count(*) FROM archive_jobs WHERE ($2<>'' OR account_id=$1) AND organization_id=$2 AND stored_at<$4 AND (deleted_at IS NULL OR deleted_at>$3) HAVING count(*)>0
+ SELECT 'storage.retained.byte_hours','byte_hour',floor(sum(size::numeric*EXTRACT(EPOCH FROM(LEAST(COALESCE(deleted_at,$4),$4)-GREATEST(stored_at,$3))))/3600)::bigint,count(*),
+ COALESCE(floor(sum(size::numeric*EXTRACT(EPOCH FROM(LEAST(COALESCE(deleted_at,$4),$4)-GREATEST(stored_at,$3)))) FILTER(WHERE plan_covered AND source_kind='artifact')/3600),0)::bigint FROM archive_jobs WHERE ($2<>'' OR account_id=$1) AND organization_id=$2 AND stored_at<$4 AND (deleted_at IS NULL OR deleted_at>$3) HAVING count(*)>0
  ORDER BY metric`, account, org, from, to)
 	if err != nil {
 		return nil, err
@@ -22,7 +24,7 @@ func (s *Store) SummarizeUsage(ctx context.Context, account, org string, from, t
 	out := []protocol.UsageTotal{}
 	for rows.Next() {
 		var v protocol.UsageTotal
-		if err = rows.Scan(&v.Metric, &v.Unit, &v.Quantity, &v.Records); err != nil {
+		if err = rows.Scan(&v.Metric, &v.Unit, &v.Quantity, &v.Records, &v.Included); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -134,6 +136,9 @@ func (s *Store) SaveBill(ctx context.Context, d protocol.BillingDocument, versio
 	}
 	if tag.RowsAffected() != 1 {
 		return billing.ErrConflict
+	}
+	if err = projectGrant(ctx, tx, d); err != nil {
+		return err
 	}
 	for _, p := range d.Payments {
 		_, err = tx.Exec(ctx, `INSERT INTO billing_payment_routes(payment_id,invoice_id,provider,provider_order_id,provider_transaction_id,status,environment,last_checked_at,reconcile_attempts) VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7,$8,$9) ON CONFLICT(payment_id) DO UPDATE SET provider_order_id=EXCLUDED.provider_order_id,provider_transaction_id=EXCLUDED.provider_transaction_id,status=EXCLUDED.status,environment=EXCLUDED.environment,last_checked_at=EXCLUDED.last_checked_at,reconcile_attempts=EXCLUDED.reconcile_attempts WHERE billing_payment_routes.invoice_id=EXCLUDED.invoice_id AND billing_payment_routes.provider=EXCLUDED.provider`, p.ID, d.Invoice.ID, p.Provider, p.ProviderOrderID, p.ProviderTransactionID, p.Status, p.Environment, p.LastCheckedAt, p.ReconcileAttempts)

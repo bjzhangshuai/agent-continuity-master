@@ -74,6 +74,10 @@ func (s *Server) listBranchEvents(w http.ResponseWriter, r *http.Request) {
 		writeStorageError(w, err)
 		return
 	}
+	if err := s.pace(r, r.PathValue("taskID"), items); err != nil {
+		writeStorageError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"events": items, "next_cursor": eventCursor(items, after)})
 }
 

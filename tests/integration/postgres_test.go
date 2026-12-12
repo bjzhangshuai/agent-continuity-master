@@ -9,21 +9,23 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/agent-continuity/agent-continuity-master/internal/auth"
 	billservice "github.com/agent-continuity/agent-continuity-master/internal/billing"
+	"github.com/agent-continuity/agent-continuity-master/internal/bots"
 	"github.com/agent-continuity/agent-continuity-master/internal/metering"
 	"github.com/agent-continuity/agent-continuity-master/internal/payments"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/reconcile"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage"
 	pgstore "github.com/agent-continuity/agent-continuity-master/internal/storage/postgres"
 	"github.com/agent-continuity/agent-continuity-master/pkg/e2ee"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestPostgresEventTransaction(t *testing.T) {
@@ -130,6 +132,7 @@ func TestPostgresEventTransaction(t *testing.T) {
 		t.Fatalf("transactional event meter: %+v %v", usage, err)
 	}
 	failing := value
+	failing.Type = "agent.output"
 	failing.EventID, failing.IdempotencyKey, failing.DeviceSequence = "atomic_"+suffix, "atomic_"+suffix, 2
 	failing.ReceivedAtServer = time.Now().UTC()
 	collision := metering.AcceptedEvent(failing, account.ID, "")
@@ -138,6 +141,9 @@ func TestPostgresEventTransaction(t *testing.T) {
 	}
 	if _, err := store.AppendEvent(ctx, failing); err == nil {
 		t.Fatal("ledger failure did not abort event acceptance")
+	}
+	if q, err := store.PlanStatus(ctx, account.ID, ""); err != nil || q.Used != 0 {
+		t.Fatalf("quota leaked after failed event: %d %v", q.Used, err)
 	}
 	remaining, err := store.ListEvents(ctx, task.ID, 0, 100, true)
 	if err != nil || len(remaining) != 1 || remaining[0].EventID != value.EventID {
@@ -289,6 +295,52 @@ func TestPostgresEventTransaction(t *testing.T) {
 	if paid, err := store.HasCompletedMarketplaceTransaction(ctx, listing.ID, account.ID); err != nil || !paid {
 		t.Fatalf("completed transaction not found: paid=%v err=%v", paid, err)
 	}
+
+	t.Run("concurrent bot quota across replicas", func(t *testing.T) {
+		other, err := pgstore.Open(ctx, databaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer other.Close()
+		var replicas []*bots.Service
+		for _, repo := range []*pgstore.Store{store, other} {
+			svc, err := bots.New(repo, `{"demo_enabled":true}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replicas = append(replicas, svc)
+		}
+		const n = 16
+		results := make(chan error, n)
+		for i := range n {
+			go func() {
+				_, err := replicas[i%2].Submit(ctx, "companion", guest.ID, otherTask.ID, strconv.Itoa(i), "hello")
+				results <- err
+			}()
+		}
+		accepted := 0
+		for range n {
+			err := <-results
+			if err == nil {
+				accepted++
+			} else if !errors.Is(err, plans.ErrReplies) {
+				t.Error(err)
+			}
+		}
+		v, err := other.PlanStatus(ctx, guest.ID, "")
+		if err != nil || accepted != 3 || v.Replies != 3 {
+			t.Fatalf("accepted %d reserved %d err %v", accepted, v.Replies, err)
+		}
+		for _, svc := range replicas {
+			if err := svc.Tick(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		turns, err := store.ListBotTurns(ctx, otherTask.ID, 0)
+		if err != nil || len(turns) != 3 {
+			t.Fatalf("completed %d %v", len(turns), err)
+		}
+	})
 
 	// Terminate the store's current PostgreSQL sessions from a separate backend.
 	// pgxpool must transparently discard the dead connections and reconnect.

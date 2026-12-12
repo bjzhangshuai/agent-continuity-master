@@ -8,14 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/agent-continuity/agent-continuity-master/internal/payments"
-	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
 	"log/slog"
 	"math"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agent-continuity/agent-continuity-master/internal/payments"
+	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
 )
 
 const MaxAmountMinor int64 = 100_000_000 // bounded at 1m major units; override via product review, not browser input.
@@ -91,6 +92,13 @@ func Calculate(totals []protocol.UsageTotal, rates []protocol.BillingRate) ([]pr
 	lines := []protocol.BillingLine{}
 	var amount int64
 	for _, t := range totals {
+		if t.Metric == "sync.message" || t.Metric == "bot.reply" || t.Metric == "bot.tokens" || t.Metric == "bot.cost_micros" {
+			if t.Quantity < 0 {
+				return nil, 0, ErrInvalid
+			}
+			lines = append(lines, protocol.BillingLine{BillingRate: protocol.BillingRate{Metric: t.Metric, Unit: t.Unit, UnitSize: 1, Description: "套餐或预付额度 / Included"}, Quantity: t.Quantity, Records: t.Records})
+			continue
+		}
 		found := false
 		for _, rate := range rates {
 			if rate.Metric != t.Metric {
@@ -100,7 +108,10 @@ func Calculate(totals []protocol.UsageTotal, rates []protocol.BillingRate) ([]pr
 			if t.Quantity < 0 || rate.Unit != t.Unit || rate.UnitSize <= 0 || rate.UnitPriceMinor < 0 || t.Quantity > math.MaxInt64/max(1, rate.UnitPriceMinor) {
 				return nil, 0, fmt.Errorf("%w: invalid meter quantity/unit or price overflow", ErrInvalid)
 			}
-			product := t.Quantity * rate.UnitPriceMinor
+			if t.Included < 0 || t.Included > t.Quantity {
+				return nil, 0, ErrInvalid
+			}
+			product := (t.Quantity - t.Included) * rate.UnitPriceMinor
 			subtotal := product / rate.UnitSize
 			if product%rate.UnitSize != 0 {
 				subtotal++
@@ -109,7 +120,7 @@ func Calculate(totals []protocol.UsageTotal, rates []protocol.BillingRate) ([]pr
 				return nil, 0, fmt.Errorf("%w: invoice exceeds amount limit", ErrInvalid)
 			}
 			amount += subtotal
-			lines = append(lines, protocol.BillingLine{BillingRate: rate, Quantity: t.Quantity, Records: t.Records, AmountMinor: subtotal})
+			lines = append(lines, protocol.BillingLine{BillingRate: rate, Included: t.Included, Quantity: t.Quantity, Records: t.Records, AmountMinor: subtotal})
 		}
 		if !found {
 			return nil, 0, fmt.Errorf("%w: no approved rate for meter %s", ErrInvalid, t.Metric)

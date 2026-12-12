@@ -62,6 +62,9 @@ func (s *Server) createArtifactUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "stale_artifact_parent", "parent_version_id must equal the current artifact version")
 		return
 	}
+	if !s.checkSpace(w, r, input.TotalSize, input.ArtifactID, input.VersionID) {
+		return
+	}
 	totalChunks := int((input.TotalSize + input.ChunkSize - 1) / input.ChunkSize)
 	if totalChunks > 10_000 {
 		writeError(w, http.StatusBadRequest, "too_many_chunks", "upload cannot exceed 10000 chunks")
@@ -110,6 +113,9 @@ func (s *Server) putArtifactChunk(w http.ResponseWriter, r *http.Request) {
 	hash := r.Header.Get("X-Content-SHA256")
 	if !validSHA256(hash) {
 		writeError(w, http.StatusBadRequest, "invalid_chunk_hash", "X-Content-SHA256 must contain a sha256 digest")
+		return
+	}
+	if !s.paceUpload(w, r, session.TaskID) {
 		return
 	}
 	ref, size, err := s.artifacts.PutChunk(session.ID, index, http.MaxBytesReader(w, r.Body, expectedSize), hash, expectedSize)

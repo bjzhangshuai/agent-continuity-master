@@ -83,7 +83,7 @@ func (engine *SyncEngine) SyncOnce(ctx context.Context, bandwidthBytesPerSecond 
 					}
 					continue
 				}
-				if ack.ErrorCode == "storage_error" {
+				if ack.ErrorCode == "storage_error" || ack.ErrorCode == "message_quota_exceeded" {
 					_, retryErr := engine.Outbox.RecordFailure(event.EventID, errors.New(ack.ErrorMessage), now())
 					if retryErr != nil {
 						return report, retryErr

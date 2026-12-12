@@ -8,8 +8,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
 	"time"
+
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
+	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
 )
 
 var ErrNotFound = errors.New("operation not found")
@@ -17,17 +19,20 @@ var ErrConflict = errors.New("operation changed; reload and retry")
 var ErrInvalid = errors.New("invalid operation")
 
 type Record struct {
-	Updated  time.Time              `json:"updated_at"`
-	Resource string                 `json:"resource,omitempty"`
-	Usage    []protocol.UsageRecord `json:"-"`
-	ID       string                 `json:"id"`
-	Kind     string                 `json:"kind"`
-	Owner    string                 `json:"owner"`
-	Peer     string                 `json:"peer,omitempty"`
-	Status   string                 `json:"status"`
-	Version  int64                  `json:"version"`
-	Due      time.Time              `json:"due"`
-	Data     json.RawMessage        `json:"data"`
+	Budget     *plans.Budget          `json:"-"`
+	ReleaseBot *plans.BotUse          `json:"-"`
+	Bot        *plans.BotUse          `json:"-"`
+	Updated    time.Time              `json:"updated_at"`
+	Resource   string                 `json:"resource,omitempty"`
+	Usage      []protocol.UsageRecord `json:"-"`
+	ID         string                 `json:"id"`
+	Kind       string                 `json:"kind"`
+	Owner      string                 `json:"owner"`
+	Peer       string                 `json:"peer,omitempty"`
+	Status     string                 `json:"status"`
+	Version    int64                  `json:"version"`
+	Due        time.Time              `json:"due"`
+	Data       json.RawMessage        `json:"data"`
 }
 
 // BillGuard prevents a concurrent refund changing money while it is reserved.

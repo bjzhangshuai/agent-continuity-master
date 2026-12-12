@@ -28,7 +28,7 @@ paths:
                 filename: {type: string}
                 content_type: {type: string}
                 content_base64: {type: string, contentEncoding: base64, maxLength: 11184812}
-      responses: {'201': {description: Artifact accepted and durable Outbox committed if archival enabled}, '403': {$ref: '#/components/responses/Error'}, '409': {$ref: '#/components/responses/Error'}, '413': {$ref: '#/components/responses/Error'}, '503': {description: Outbox full, retry later}, '507': {description: Durable staging full}}
+      responses: {'201': {description: Artifact accepted and durable Outbox committed if archival enabled}, '403': {$ref: '#/components/responses/Error'}, '409': {$ref: '#/components/responses/Error'}, '413': {$ref: '#/components/responses/Error'}, '503': {description: Outbox full, retry later}, '507': {description: Durable staging or cloud plan full}}
   /v1/tasks/{taskID}/storage-jobs:
     get:
       parameters: [{$ref: '#/components/parameters/TaskID'}, {name: after, in: query, schema: {type: integer, format: int64, minimum: 0}}]
@@ -303,7 +303,7 @@ paths:
     post:
       parameters: [{$ref: '#/components/parameters/TaskID'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: './schemas/task-state-v1.schema.json#/$defs/event'}}}}
-      responses: {'201': {description: Event accepted}, '200': {description: Duplicate accepted idempotently}, '409': {$ref: '#/components/responses/Error'}}
+      responses: {'201': {description: Event accepted}, '200': {description: Duplicate accepted idempotently}, '429': {description: message_quota_exceeded}, '409': {$ref: '#/components/responses/Error'}}
   /v1/tasks/{taskID}/branches:
     get: {parameters: [{$ref: '#/components/parameters/TaskID'}], responses: {'200': {description: Task DAG branches}}}
     post: {parameters: [{$ref: '#/components/parameters/TaskID'}], responses: {'201': {description: Branch created}}}
@@ -371,7 +371,7 @@ paths:
   /v1/tasks/{taskID}/continuity-package:
     get:
       parameters: [{$ref: '#/components/parameters/TaskID'}, {name: agent, in: query, schema: {type: string, default: generic}}]
-      responses: {'200': {description: Rehydrate package}}
+      responses: {'200': {description: Rehydrate package including completed bot_turns}}
   /v1/organizations:
     get: {responses: {'200': {description: Organizations visible to the account}}}
     post: {responses: {'201': {description: Organization and owner membership created}}}
@@ -421,6 +421,164 @@ paths:
     delete: {parameters: [{name: webhookID, in: path, required: true, schema: {type: string}}], responses: {'204': {description: Webhook disabled}}}
   /v1/usage:
     get: {responses: {'200': {description: Idempotent metering records}}}
+  /v1/billing/plans:
+    get:
+      summary: List purchasable offers and effective allowances for the caller or tenant
+      parameters: [{in: query, name: organization_id, schema: {type: string}}]
+      responses:
+        '200':
+          description: Daily usage, reserved capacity and active invoice grants
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [catalog, status, test_mode, cloud_enabled, bots_enabled]
+                properties:
+                  catalog:
+                    type: object
+                    properties:
+                      version: {type: string}
+                      free: {$ref: '#/components/schemas/Benefits'}
+                      offers: {type: array, items: {$ref: '#/components/schemas/Offer'}}
+                  status:
+                    type: object
+                    properties:
+                      effective: {$ref: '#/components/schemas/Benefits'}
+                      daily_messages_used: {type: integer}
+                      daily_bot_replies_used: {type: integer}
+                      daily_tokens_used: {type: integer}
+                      daily_cost_micros_used: {type: integer}
+                      cloud_bytes_reserved: {type: integer}
+                      resets_at: {type: string, format: date-time}
+                      grants: {type: array, items: {type: object}}
+                  test_mode: {type: boolean}
+                  cloud_enabled: {type: boolean}
+                  bots_enabled: {type: boolean}
+        '403': {$ref: '#/components/responses/Error'}
+  /v1/billing/plan-orders:
+    post:
+      summary: Freeze the catalog price and issue a plan invoice
+      parameters: [{$ref: '#/components/parameters/BillingIdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [billing_account_id, plan_id, version, quantity]
+              properties:
+                billing_account_id: {type: string}
+                organization_id: {type: string}
+                plan_id: {type: string}
+                version: {type: string}
+                quantity: {type: integer, minimum: 1, maximum: 100000, description: Only credit packs support multiple units}
+      responses:
+        '201': {description: Billing document. Benefits start on confirmed payment.}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tasks/{taskID}/bot-studio:
+    parameters:
+      - {$ref: '#/components/parameters/TaskID'}
+    get:
+      summary: Read and manage task bot profiles and publication
+      responses:
+        '200': {description: Current task data, content: {application/json: {schema: {$ref: '#/components/schemas/BotStudio'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+    put:
+      summary: Read and manage task bot profiles and publication using optimistic concurrency
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BotEdit'}}}}
+      responses:
+        '200': {description: Current task data, content: {application/json: {schema: {$ref: '#/components/schemas/BotStudio'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '400': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tasks/{taskID}/bot-knowledge:
+    parameters:
+      - {$ref: '#/components/parameters/TaskID'}
+    get:
+      summary: Read, search or replace the task knowledge library
+      parameters: [{name: q, in: query, description: Return up to five hits instead of documents, schema: {type: string}}]
+      responses:
+        '200': {description: Current task data, content: {application/json: {schema: {oneOf: [{$ref: '#/components/schemas/BotLibrary'}, {type: object, required: [hits], properties: {hits: {type: [array, 'null'], items: {$ref: '#/components/schemas/BotDocument'}}}}]}}}}
+        '403': {$ref: '#/components/responses/Error'}
+    put:
+      summary: Read, search or replace the task knowledge library using optimistic concurrency
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BotLibrary'}}}}
+      responses:
+        '200': {description: Current task data, content: {application/json: {schema: {$ref: '#/components/schemas/BotLibrary'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '400': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tasks/{taskID}/bots/{botID}/memory:
+    parameters:
+      - {$ref: '#/components/parameters/TaskID'}
+      - {name: botID, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read or replace your private bot memory
+      responses:
+        '200': {description: Current task data, content: {application/json: {schema: {$ref: '#/components/schemas/BotMemory'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+    put:
+      summary: Read or replace your private bot memory using optimistic concurrency
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BotMemory'}}}}
+      responses:
+        '200': {description: Current task data, content: {application/json: {schema: {$ref: '#/components/schemas/BotMemory'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '400': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tasks/{taskID}/bots/{botID}/messages:
+    post:
+      summary: Queue a message with optional artifact versions for a task-bound API bot
+      parameters:
+        - {$ref: '#/components/parameters/TaskID'}
+        - {name: botID, in: path, required: true, schema: {type: string}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, description: Up to 8192 UTF-8 bytes}
+                attachments: {type: array, maxItems: 4, uniqueItems: true, items: {$ref: '#/components/schemas/BotAttachment'}}
+      responses:
+        '202': {description: Accepted or replayed, content: {application/json: {schema: {$ref: '#/components/schemas/BotTurn'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /v1/tasks/{taskID}/bot-turns/{turnID}:
+    get:
+      parameters: [{$ref: '#/components/parameters/TaskID'}, {name: turnID, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Bot reply status, content: {application/json: {schema: {$ref: '#/components/schemas/BotTurn'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/bots/{botID}/webhook:
+    parameters: [{name: botID, in: path, required: true, schema: {type: string}}]
+    get:
+      summary: Verify WeChat, WeCom or Meta channel challenge
+      description: Requires the platform signature or the configured verification token in query parameters.
+      security: []
+      responses:
+        '200': {description: Platform challenge, content: {text/plain: {schema: {type: string}}}}
+        '403': {$ref: '#/components/responses/Error'}
+    post:
+      summary: Receive a signed event for a configured social channel
+      description: Platform verification is mandatory. See docs/bot-studio.zh-CN.md for Telegram, Slack, WeChat, WeCom, QQ, DingTalk, Feishu, Discord, LINE, WhatsApp, Messenger and Teams.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {type: object}}
+          application/xml: {schema: {type: string}}
+          text/xml: {schema: {type: string}}
+      responses:
+        '200': {description: Accepted, ignored or verified challenge}
+        '403': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
   /v1/billing/accounts:
     get: {responses: {'200': {description: Personal and organization billing accounts}}}
     post:
@@ -546,7 +704,7 @@ paths:
   /v1/sync/hello:
     post: {responses: {'200': {description: Signed device capability negotiation}}}
   /v1/sync/push:
-    post: {responses: {'200': {description: Per-event durable acknowledgements}}}
+    post: {responses: {'200': {description: Per-event acknowledgements including retryable message_quota_exceeded}}}
   /v1/sync/pull:
     post: {responses: {'200': {description: Cursor-ordered event batch and device keys}}}
   /v1/sync/ack:
@@ -711,6 +869,9 @@ paths:
     delete: {security: [{scimBearer: []}], responses: {'204': {description: Empty Group and Team deleted}}}
 components:
   securitySchemes:
+    telegramSecret: {type: apiKey, in: header, name: X-Telegram-Bot-Api-Secret-Token}
+    slackSignature: {type: apiKey, in: header, name: X-Slack-Signature}
+    slackTimestamp: {type: apiKey, in: header, name: X-Slack-Request-Timestamp}
     portalSession: {type: apiKey, in: cookie, name: ac_portal_session, description: Same-origin browser session. Unsafe requests also require X-Portal-Request=1.}
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
     bootstrapToken: {type: apiKey, in: header, name: X-Bootstrap-Token}
@@ -732,6 +893,121 @@ components:
   responses:
     Error: {description: Error envelope, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   schemas:
+    Benefits:
+      type: object
+      properties:
+        daily_messages: {type: integer, minimum: 0}
+        message_credits: {type: integer, minimum: 0}
+        cloud_bytes: {type: integer, minimum: 0}
+        bytes_per_second: {type: integer, minimum: 0}
+        daily_bot_replies: {type: integer, minimum: 0}
+        bot_slots: {type: integer, minimum: 0}
+        group_slots: {type: integer, minimum: 0}
+        daily_tokens: {type: integer, minimum: 0}
+        daily_cost_micros: {type: integer, minimum: 0, description: Millionths of a CNY per UTC day}
+        group_chats: {type: boolean}
+        bot_roles: {type: array, items: {enum: [assistant, companion, expert]}}
+        bot_models: {type: array, items: {type: string}}
+    Offer:
+      type: object
+      required: [id, name, days, prices_minor, benefits]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        days: {type: integer, minimum: 1}
+        prices_minor: {type: object, additionalProperties: {type: integer, minimum: 1}}
+        benefits: {$ref: '#/components/schemas/Benefits'}
+    BotProfile:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9_.-]{1,64}$'}
+        name: {type: string}
+        role: {enum: [assistant, companion, expert]}
+        domain: {type: string}
+        instructions: {type: string}
+        models: {type: array, minItems: 1, maxItems: 5, uniqueItems: true, items: {type: string}}
+        channel: {type: string}
+        group: {type: boolean}
+        memory: {type: boolean}
+        knowledge: {type: boolean}
+        team: {type: array, maxItems: 4, uniqueItems: true, items: {type: string}}
+        published: {type: boolean}
+    BotEdit:
+      type: object
+      required: [version, profile]
+      properties:
+        version: {type: integer, minimum: 0}
+        delete: {type: boolean}
+        profile: {$ref: '#/components/schemas/BotProfile'}
+    BotStudio:
+      type: object
+      properties:
+        version: {type: integer}
+        profiles: {type: array, items: {$ref: '#/components/schemas/BotProfile'}}
+        channels: {type: object, additionalProperties: {type: string}}
+        models: {type: array, items: {type: string}}
+        slots: {type: integer}
+        groups: {type: integer}
+        status: {type: object}
+        demo: {type: boolean}
+    BotMemory:
+      type: object
+      required: [version]
+      properties:
+        version: {type: integer, minimum: 0}
+        name: {type: string}
+        preferences: {type: string}
+        mood: {type: string}
+        notes: {type: string}
+    BotLibrary:
+      type: object
+      required: [version, documents]
+      properties:
+        version: {type: integer, minimum: 0}
+        documents: {type: [array, 'null'], maxItems: 64, items: {$ref: '#/components/schemas/BotDocument'}}
+    BotDocument:
+      type: object
+      required: [id, title, text]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        text: {type: string}
+        score: {type: number, readOnly: true}
+    BotAttachment:
+      type: object
+      required: [artifact_id, version_id]
+      properties:
+        artifact_id: {type: string}
+        version_id: {type: string}
+    BotTurn:
+      type: object
+      required: [id, bot, role, model, group, text, status, created_at]
+      properties:
+        id: {type: string}
+        bot: {type: string}
+        role: {type: string}
+        model: {type: string}
+        group: {type: boolean}
+        text: {type: string}
+        reply: {type: string}
+        reason: {type: string}
+        attachments: {type: array, items: {$ref: '#/components/schemas/BotAttachment'}}
+        participants: {type: array, items: {type: string}}
+        sources: {type: array, items: {type: string}}
+        model_usage:
+          type: array
+          items:
+            type: object
+            properties:
+              bot: {type: string}
+              model: {type: string}
+              input_tokens: {type: integer}
+              output_tokens: {type: integer}
+              cost_micros: {type: integer}
+              estimated: {type: boolean}
+        status: {enum: [queued, running, pending, completed, failed, delivery_unknown]}
+        created_at: {type: string, format: date-time}
     ExecutionPlan:
       type: object
       required: [steps, budget]
