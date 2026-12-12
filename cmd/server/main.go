@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,12 +16,14 @@ import (
 	artifactstore "github.com/agent-continuity/agent-continuity-master/internal/artifact"
 	"github.com/agent-continuity/agent-continuity-master/internal/auth"
 	"github.com/agent-continuity/agent-continuity-master/internal/billing"
+	"github.com/agent-continuity/agent-continuity-master/internal/bots"
 	"github.com/agent-continuity/agent-continuity-master/internal/config"
 	"github.com/agent-continuity/agent-continuity-master/internal/httpapi"
 	"github.com/agent-continuity/agent-continuity-master/internal/identity"
 	"github.com/agent-continuity/agent-continuity-master/internal/kms"
 	"github.com/agent-continuity/agent-continuity-master/internal/observability"
 	"github.com/agent-continuity/agent-continuity-master/internal/payments"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/secrets"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage/memory"
@@ -28,6 +31,24 @@ import (
 	"github.com/agent-continuity/agent-continuity-master/internal/treasury"
 	"github.com/agent-continuity/agent-continuity-master/internal/workflows"
 )
+
+// During a rolling update the headless PostgreSQL service can briefly
+// have no ready address. Reuse the startup deadline and fail fast on bad credentials.
+func openPostgres(ctx context.Context, url string) (*pgstore.Store, error) {
+	for delay := 250 * time.Millisecond; ; delay = min(2*delay, 2*time.Second) {
+		store, err := pgstore.Open(ctx, url)
+		var network *net.OpError
+		var dns *net.DNSError
+		if err == nil || (!errors.As(err, &network) && !errors.As(err, &dns)) {
+			return store, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(delay):
+		}
+	}
+}
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -54,7 +75,7 @@ func main() {
 	var store storage.Store
 	var postgresStore *pgstore.Store
 	if cfg.Store == "postgres" {
-		postgresStore, err = pgstore.Open(ctx, cfg.DatabaseURL)
+		postgresStore, err = openPostgres(ctx, cfg.DatabaseURL)
 		store = postgresStore
 	} else {
 		store = memory.New()
@@ -217,8 +238,26 @@ func main() {
 		logger.Error("invalid treasury provider configuration", "error", err)
 		os.Exit(1)
 	}
+	catalog, err := plans.Parse(cfg.PlanConfigJSON, priceBook.TestMode, priceBook.Currencies)
+	if err != nil {
+		logger.Error("invalid plan catalog", "error", err)
+		os.Exit(2)
+	}
+	botService, err := bots.New(store, cfg.BotConfigJSON)
+	if err != nil {
+		logger.Error("invalid bot config", "error", err)
+		os.Exit(2)
+	}
+	if botService != nil && botService.Live() == priceBook.TestMode {
+		logger.Error("bot mode must match the billing environment")
+		os.Exit(2)
+	}
+	if err = store.ConfigurePlans(ctx, plans.Policy{Free: catalog.Free, TestMode: priceBook.TestMode}); err != nil {
+		logger.Error("configure plans", "error", err)
+		os.Exit(2)
+	}
 	api := httpapi.New(store, artifacts, tokens, cfg.BootstrapToken, cfg.MaxBodyBytes, logger,
-		httpapi.WithArchive(archiveWorker),
+		httpapi.WithArchive(archiveWorker), httpapi.WithPlans(catalog, cfg.ArtifactBackend == "s3"), httpapi.WithBots(botService),
 		httpapi.WithKMS(keyManager), httpapi.WithOrchestration(agents), httpapi.WithCommerce(commerceGateway, simulation),
 		httpapi.WithPlatformAdmins(os.Getenv("CONTINUITY_PLATFORM_SUPER_ADMINS")),
 		httpapi.WithTreasury(treasuryConfig.OwnerAccountID, treasuryConfig.DemoEnabled, payoutProvider),

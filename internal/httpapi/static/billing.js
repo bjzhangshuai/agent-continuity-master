@@ -22,6 +22,7 @@ async function loadBillingFinance(accounts = finance.accounts) {
   if (accounts.some((account) => account.billing_account_id === previous)) $("invoice-account").value = previous;
   if (!$("invoice-from").value) { const end = new Date(); end.setHours(0, 0, 0, 0); $("invoice-to").value = localDateInput(end); $("invoice-from").value = localDateInput(new Date(end.getTime() - 86400000)); }
   renderInvoiceList(); renderFinanceSummary();
+  await renderPlans($("plan-catalog"), accounts.find(a => !a.organization_id), "", true);
   if (finance.selected) await showInvoice(finance.selected, false);
 }
 function renderFinanceSummary() {
@@ -60,7 +61,7 @@ async function showInvoice(id, scroll = true) {
   const actions = el("div", "", "section-actions"); actions.append(financeButton(tr("下载消费明细 CSV", "Download charges CSV"), () => downloadBilling(`/v1/billing/invoices/${id}/export`, `${i.number}.csv`)));
   if (i.status === "open" && !d.payments.length) actions.append(financeButton(tr("作废未支付账单", "Void unpaid invoice"), async () => { await api(`/v1/billing/invoices/${id}/void`, {method:"POST"}); await loadBillingFinance(); }));
   target.append(actions);
-  renderRefunds(target,d,()=>showInvoice(id,false));
+  renderRefunds(target,d,()=>loadBillingFinance());
   if (i.status === "open" && !d.payments.some((p) => ["creating","pending","approved","succeeded"].includes(p.status))) {
     const provider = document.createElement("select"); provider.setAttribute("aria-label", tr("选择付款渠道", "Choose payment provider")); const eligible = finance.providers.filter((p) => p.enabled && p.currencies.includes(i.currency) && i.test_mode === (p.environment !== "live"));
     provider.replaceChildren(...eligible.map((p) => { const option = el("option", p.name); option.value = p.id; return option; }));
@@ -85,4 +86,89 @@ async function showInvoice(id, scroll = true) {
   if (!d.receipts.length) target.append(el("p", tr("只有服务端确认成功付款后才生成回执；零金额账单无需付款。", "Receipts are created only after server-confirmed payment; zero-value invoices require no payment."), "muted"));
   const audit = document.createElement("details"); audit.append(el("summary", tr(`支付审计轨迹 · ${d.events.length} 条`, `Payment audit trail · ${d.events.length} events`))); d.events.forEach((e) => audit.append(el("p", `${formatDate(e.created_at)} · ${e.kind} · ${e.detail}`, "muted"))); target.append(audit);
   if (scroll) target.scrollIntoView({behavior:"smooth", block:"start"});
+}
+
+function benefitText(b) {
+  const parts = [];
+  if (b.bot_slots) parts.push("+" + b.bot_slots + tr(" 个机器人"," bot slots"));
+  if (b.group_slots) parts.push("+" + b.group_slots + tr(" 个群"," groups"));
+  if (b.daily_tokens) parts.push("+" + b.daily_tokens + " Token/day");
+  if (b.daily_cost_micros) parts.push(tr("每日模型预算 +¥","Model budget/day +¥") + b.daily_cost_micros/1e6);
+  if (b.daily_messages) parts.push("+" + b.daily_messages + tr(" 条/日", " messages/day"));
+  if (b.message_credits) parts.push(b.message_credits + tr(" 条预付消息", " message credits"));
+  if (b.cloud_bytes) parts.push("+" + formatBytes(b.cloud_bytes) + tr(" 制品空间", " cloud storage"));
+  if (b.bytes_per_second) parts.push(formatBytes(b.bytes_per_second) + "/s");
+  if (b.daily_bot_replies) parts.push("+" + b.daily_bot_replies + tr(" 次回复/日", " replies/day"));
+  if (b.group_chats) parts.push(tr("支持群聊", "Group chats"));
+  if (b.bot_roles) parts.push(b.bot_roles.join(", "));
+  if (b.bot_models) parts.push(b.bot_models.join(", "));
+  return parts.join(" · ");
+}
+
+async function renderPlans(box, account, org, canPay) {
+  box.replaceChildren(el("h3", tr("套餐与剩余额度", "Plans and remaining allowances")));
+  const data = await api("/v1/billing/plans?organization_id=" + encodeURIComponent(org));
+  const v = data.status, b = v.effective;
+  const cards = el("div", "", "provider-grid");
+  const metric = (label, value, note) => {
+    const item = el("article", "", "provider-card");
+    item.append(el("span", label, "muted"), el("strong", value), el("p", note, "muted"));
+    cards.append(item);
+  };
+  metric(tr("今日剩余同步", "Messages left today"), Math.max(0,b.daily_messages-v.daily_messages_used) + " / " + b.daily_messages,
+         tr("另有预付条数 ", "Extra credits ") + b.message_credits);
+  metric(tr("云端制品占用", "Reserved cloud space"), data.cloud_enabled ? formatBytes(v.cloud_bytes_reserved) + " / " + formatBytes(b.cloud_bytes) : tr("未启用","Disabled"),
+         tr("包含等待归档的版本","Includes queued versions"));
+  metric(tr("共享带宽", "Shared bandwidth"), formatBytes(b.bytes_per_second) + "/s", tr("上下行合计", "Upload and download combined"));
+  metric(tr("今日剩余机器人回复", "Bot replies left today"), data.bots_enabled ? Math.max(0,b.daily_bot_replies-v.daily_bot_replies_used) + " / " + b.daily_bot_replies : tr("未启用","Disabled"),
+         (b.group_chats ? tr("可群聊", "Groups enabled") : tr("仅私聊", "Direct only")) + " · " + (b.bot_models||[]).join(", "));
+  if (data.bots_enabled) {
+    metric(tr("机器人 / 群名额","Bot / group slots"), b.bot_slots+" / "+b.group_slots, tr("按已发布配置占用","Published configurations"));
+    metric(tr("今日模型用量","Model use today"), v.daily_tokens_used+" / "+b.daily_tokens+" Token", "¥"+v.daily_cost_micros_used/1e6+" / ¥"+b.daily_cost_micros/1e6);
+  }
+  box.append(cards, el("p",tr("下次重置 ","Next reset ") + formatDate(v.resets_at) + tr("。日额度用完再消耗预付条数，带宽取最高档。"," · Daily allowance before credits. Highest active speed applies."),"muted"));
+  for (const g of v.grants) box.append(el("p",g.plan_id+" · "+benefitText(g.benefits)+" · "+tr("到期 ","Expires ")+formatDate(g.expires_at)));
+  if (!canPay) return;
+  const row = el("div", "", "section-actions");
+  if (!account) {
+    if (org) return;
+    const currency = el("select");
+    currency.setAttribute("aria-label",tr("结算币种","Currency"));
+    for (const name of Object.keys(finance.book.currencies)) currency.add(new Option(name,name));
+    row.append(currency,financeButton(tr("开通个人计费账户","Open personal billing account"),async()=>{
+      await api("/v1/billing/accounts",{method:"POST",body:{plan:"free",currency:currency.value}});
+      await loadBilling();
+    }));
+    box.append(row);
+    return;
+  }
+  const offers = data.catalog.offers.filter(o => o.prices_minor[account.currency]);
+  if (!offers.length) { box.append(el("p",tr("当前币种没有上架套餐","No offers in this currency"),"muted")); return; }
+  const selection = el("select"), qty = el("input"), detail = el("p","","muted");
+  selection.setAttribute("aria-label",tr("套餐","Offer"));
+  offers.forEach(o => selection.add(new Option(o.name + " · " + o.days + tr(" 天"," days"),o.id)));
+  qty.type="number"; qty.min="1"; qty.max="100000"; qty.step="1"; qty.value="1";
+  qty.setAttribute("aria-label",tr("购买份数","Quantity"));
+  const selected = () => offers[selection.selectedIndex];
+  const order = financeButton("",async()=>{
+    const input = {organization_id:org,billing_account_id:account.billing_account_id,plan_id:selected().id,version:data.catalog.version,quantity:Number(qty.value)};
+    const fingerprint=JSON.stringify(input);
+    if (!finance.issueKeys.has(fingerprint)) finance.issueKeys.set(fingerprint,crypto.randomUUID());
+    const doc=await api("/v1/billing/plan-orders",{method:"POST",body:input,headers:{"Idempotency-Key":finance.issueKeys.get(fingerprint)}});
+    finance.issueKeys.delete(fingerprint);
+    if (org) { await loadTenantBilling(); await portalShowInvoice(doc.invoice.invoice_id); }
+    else { finance.selected=doc.invoice.invoice_id; await loadBillingFinance(); $("invoice-detail").scrollIntoView(); }
+  });
+  function update() {
+    const o=selected();
+    qty.hidden=!o.benefits.message_credits;
+    if (qty.hidden) qty.value="1";
+    const total=Number(qty.value)*o.prices_minor[account.currency];
+    order.disabled=!qty.checkValidity() || total<1 || total>100000000;
+    order.textContent=tr("生成账单 ","Create invoice ") + money(total,account.currency);
+    detail.textContent=benefitText(o.benefits)+tr(" · 确认收款后生效，不自动续费"," · Starts on confirmed payment. No auto-renewal.");
+  }
+  selection.onchange=update; qty.oninput=update; update();
+  row.append(selection,qty,order,pill(data.test_mode?tr("模拟","Test"):tr("正式","Live"),"accent"));
+  box.append(row,detail);
 }

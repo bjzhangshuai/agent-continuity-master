@@ -1,0 +1,99 @@
+# Example only. Publish a fresh version whenever prices or benefits change.
+plans:
+  catalog:
+    version: sample-cny-v2
+    free:
+      daily_messages: 10
+      cloud_bytes: 67108864
+      bytes_per_second: 524288
+      daily_bot_replies: 3
+      bot_slots: 1
+      group_slots: 0
+      daily_tokens: 30000
+      daily_cost_micros: 100000
+      group_chats: false
+      bot_roles: [assistant, companion]
+      bot_models: [basic]
+    offers:
+      - id: message
+        name: 单条加油包
+        days: 30
+        prices_minor: {CNY: 1}
+        benefits: {message_credits: 1}
+      - id: sync-100
+        name: 每日同步 100 条
+        days: 30
+        prices_minor: {CNY: 900}
+        benefits: {daily_messages: 90}
+      - id: cloud-10
+        name: 额外 10 GiB 制品空间
+        days: 30
+        prices_minor: {CNY: 500}
+        benefits: {cloud_bytes: 10737418240}
+      - id: speed-5
+        name: 共享带宽 5 MiB/s
+        days: 30
+        prices_minor: {CNY: 500}
+        benefits: {bytes_per_second: 5242880}
+      - id: bot-chat
+        name: 群聊与陪伴
+        days: 30
+        prices_minor: {CNY: 1200}
+        benefits:
+          daily_bot_replies: 97
+          bot_slots: 4
+          group_slots: 3
+          daily_tokens: 500000
+          daily_cost_micros: 3000000
+          group_chats: true
+          bot_roles: [assistant, companion]
+          bot_models: [basic]
+      - id: bot-expert
+        name: 专业领域机器人
+        days: 30
+        prices_minor: {CNY: 3900}
+        benefits:
+          daily_bot_replies: 497
+          bot_slots: 19
+          group_slots: 10
+          daily_tokens: 3000000
+          daily_cost_micros: 30000000
+          group_chats: true
+          bot_roles: [assistant, companion, expert]
+          bot_models: [basic, specialist, multimedia]
+      - id: team-bundle
+        name: 团队组合包
+        days: 30
+        prices_minor: {CNY: 5900}
+        benefits:
+          daily_messages: 990
+          cloud_bytes: 107374182400
+          bytes_per_second: 20971520
+          daily_bot_replies: 497
+          bot_slots: 19
+          group_slots: 10
+          daily_tokens: 3000000
+          daily_cost_micros: 30000000
+          group_chats: true
+          bot_roles: [assistant, companion, expert]
+          bot_models: [basic, specialist, multimedia]
+      - id: bot-slots
+        name: 增加 5 个机器人
+        days: 30
+        prices_minor: {CNY: 500}
+        benefits: {bot_slots: 5}
+      - id: group-slots
+        name: 增加 10 个群
+        days: 30
+        prices_minor: {CNY: 800}
+        benefits: {group_slots: 10, group_chats: true}
+      - id: bot-tokens
+        name: 每日额外 100 万 Token
+        days: 30
+        prices_minor: {CNY: 1200}
+        benefits: {daily_tokens: 1000000}
+      - id: bot-budget
+        name: 每日额外 10 元模型成本预算
+        days: 30
+        prices_minor: {CNY: 1900}
+        benefits: {daily_cost_micros: 10000000}

@@ -54,6 +54,9 @@ func (s *Service) RequestRefund(ctx context.Context, account, invoice, paymentID
 				confirmed = true
 			}
 		}
+		if d.Invoice.SourceKind == "plan" && amount != p.AmountMinor {
+			return fmt.Errorf("%w: plan purchases require a full refund", ErrInvalid)
+		}
 		if !confirmed || len(d.Refunds) >= 100 || len(d.Events) >= 500 || amount > RefundAvailable(*d, paymentID) {
 			return fmt.Errorf("%w: amount exceeds refundable balance or record limit", ErrInvalid)
 		}

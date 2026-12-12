@@ -3,9 +3,11 @@ package memory
 import (
 	"context"
 	"encoding/json"
-	"github.com/agent-continuity/agent-continuity-master/internal/operations"
 	"sort"
 	"time"
+
+	"github.com/agent-continuity/agent-continuity-master/internal/operations"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 )
 
 func (s *Store) GetOperation(_ context.Context, kind, id string) (operations.Record, error) {
@@ -65,6 +67,44 @@ func (s *Store) SaveOperation(_ context.Context, r operations.Record, v int64, g
 	old, ok := s.operations[key]
 	if (v == 0 && ok) || (v > 0 && (!ok || old.Version != v || r.Owner != old.Owner || r.Peer != old.Peer)) {
 		return operations.ErrConflict
+	}
+	if b := r.Budget; b != nil {
+		if r.Bot != nil || v == 0 {
+			return operations.ErrInvalid
+		}
+		status, q := s.limits(b.Account, b.Org, s.now())
+		if q.day.Equal(b.Day.UTC().Truncate(24 * time.Hour)) {
+			if b.Reserve && (q.tokens+b.Tokens > status.Effective.Tokens || q.cost+b.Cost > status.Effective.Cost) {
+				return plans.ErrBudget
+			}
+			if q.tokens+b.Tokens < 0 || q.cost+b.Cost < 0 {
+				return operations.ErrInvalid
+			}
+			q.tokens += b.Tokens
+			q.cost += b.Cost
+		} else if b.Reserve {
+			return plans.ErrBudget
+		}
+		r.Budget = nil
+	}
+	if r.Bot != nil {
+		if v != 0 {
+			return operations.ErrInvalid
+		}
+		b := *r.Bot
+		status, q := s.limits(b.Account, b.Org, s.now())
+		if err := plans.CheckBot(status, b); err != nil {
+			return err
+		}
+		q.replies++
+		r.Bot = nil
+	}
+	if b := r.ReleaseBot; b != nil {
+		_, q := s.limits(b.Account, b.Org, s.now())
+		if q.day.Equal(b.Day.UTC().Truncate(24*time.Hour)) && q.replies > 0 {
+			q.replies--
+		}
+		r.ReleaseBot = nil
 	}
 	r.Version = v + 1
 	for _, u := range r.Usage {

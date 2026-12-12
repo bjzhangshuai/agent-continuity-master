@@ -1,4 +1,5 @@
 replicaCount: 1
+bots: {demoEnabled: true}
 archive:
   enabled: true
   broker: {install: true}

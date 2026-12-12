@@ -310,7 +310,7 @@ func (s *Server) audit(r *http.Request, claims auth.Claims, action, resourceType
 	}
 	// Event consumption is committed atomically by Store.AppendEvent for every
 	// transport. HTTP audit must never create a second, randomly keyed charge.
-	if action == "event.appended" {
+	if action == "event.appended" || action == "sync.hello" {
 		return
 	}
 	usageID, _ := protocol.NewID("usage")

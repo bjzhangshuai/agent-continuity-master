@@ -10,6 +10,7 @@ import (
 	"github.com/agent-continuity/agent-continuity-master/internal/auth"
 	"github.com/agent-continuity/agent-continuity-master/internal/operations"
 	"github.com/agent-continuity/agent-continuity-master/internal/orchestration"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/reconcile"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
@@ -256,22 +257,27 @@ func (s *Server) continuityForAccount(r *http.Request, claims auth.Claims, taskI
 		}
 	}
 
-	return protocol.ContinuityPackage{
-		ExecutionReports: reports,
-		ProtocolVersion:  protocol.ProtocolVersion,
-		SchemaVersion:    protocol.SchemaVersion,
-		Capabilities:     append([]string(nil), protocol.ServerSyncCapabilities...),
-		TargetAgent:      target,
-		Task:             task,
-		Events:           events,
-		Artifacts:        visible,
-		Branches:         branches,
-		Participants:     participants,
-		AgentBindings:    agentBindings,
-		Conflicts:        conflicts,
-		Snapshots:        snapshots,
-		GeneratedAt:      now,
-	}, nil
+	turns, e := s.botHistory(r, taskID)
+	if e != nil {
+		return protocol.ContinuityPackage{}, e
+	}
+	pack := protocol.ContinuityPackage{
+		BotTurns: turns, ExecutionReports: reports,
+		ProtocolVersion: protocol.ProtocolVersion,
+		SchemaVersion:   protocol.SchemaVersion,
+		Capabilities:    append([]string(nil), protocol.ServerSyncCapabilities...),
+		TargetAgent:     target,
+		Task:            task,
+		Events:          events,
+		Artifacts:       visible,
+		Branches:        branches,
+		Participants:    participants,
+		AgentBindings:   agentBindings,
+		Conflicts:       conflicts,
+		Snapshots:       snapshots,
+		GeneratedAt:     now,
+	}
+	return pack, s.pace(r, taskID, pack)
 }
 
 func (s *Server) appendSignedProtocolEvent(r *http.Request, claims auth.Claims, taskID string, value protocol.Event) (protocol.AppendResult, error) {
@@ -293,6 +299,9 @@ func (s *Server) appendSignedProtocolEvent(r *http.Request, claims auth.Claims, 
 		return protocol.AppendResult{}, err
 	}
 	if err := protocol.VerifyEventSignature(value, device.PublicKey); err != nil {
+		return protocol.AppendResult{}, err
+	}
+	if err = s.pace(r, taskID, value); err != nil {
 		return protocol.AppendResult{}, err
 	}
 	result, err := s.store.AppendEvent(r.Context(), value)
@@ -318,6 +327,8 @@ func rpcFailure(id json.RawMessage, code int, message string, data any) rpcRespo
 
 func rpcHTTPStatus(err error) int {
 	switch {
+	case errors.Is(err, plans.ErrMessages):
+		return http.StatusTooManyRequests
 	case errors.Is(err, storage.ErrNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, storage.ErrUnauthorized), errors.Is(err, storage.ErrDeviceRevoked):

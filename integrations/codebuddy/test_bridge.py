@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 import bridge
 
@@ -34,6 +35,24 @@ class TranscriptTest(unittest.TestCase):
             local.parent.mkdir(); local.write_text('{"messages":[]}')
             with self.assertRaisesRegex(ValueError, "不一致"):
                 bridge.read_transcript(local, "session_test", [root])
+
+    def test_resume_includes_bot_history_and_billing_reads_plans(self):
+        client = Mock()
+        client.continuity_package.return_value = {
+            "task": {"title": "Design"},
+            "bot_turns": [{"bot": "expert", "text": "Question", "reply": "Answer"}],
+        }
+        client.plans.return_value = {"status": {"daily_bot_replies_used": 1}}
+        client.request.return_value = {"invoices": []}
+        instance = bridge.Bridge.__new__(bridge.Bridge)
+        instance.base = "http://localhost"
+        instance.api = client
+        markdown = instance.resume("task", write=False)["markdown"]
+        self.assertIn("expert", markdown)
+        self.assertIn("Question", markdown)
+        self.assertIn("Answer", markdown)
+        self.assertEqual(instance.billing()["plans"]["status"]["daily_bot_replies_used"], 1)
+        client.order_plan.assert_not_called()
 
     def test_jsonl_requires_same_session_name(self):
         with tempfile.TemporaryDirectory() as root:

@@ -1,16 +1,23 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  name: {{ include "agent-continuity.fullname" . }}-config
+  labels:
+    {{- include "agent-continuity.labels" . | nindent 4 }}
+data:
   {{- if not .Values.workflows.existingSecret }}
   CONTINUITY_WORKFLOW_CONFIG: {{ dict "demo_enabled" .Values.workflows.demoEnabled "allow_live" false | toJson | quote }}
   {{- end }}
   {{- if and (not .Values.kms.existingSecret) .Values.kms.config }}
   CONTINUITY_KMS_CONFIG: {{ .Values.kms.config | toJson | quote }}
   {{- end }}
-  name: {{ include "agent-continuity.fullname" . }}-config
-  labels:
-    {{- include "agent-continuity.labels" . | nindent 4 }}
-data:
+  {{- if .Values.plans.catalog }}
+  CONTINUITY_PLAN_CONFIG: {{ .Values.plans.catalog | toJson | quote }}
+  {{- end }}
+  {{- if .Values.bots.demoEnabled }}
+  {{- if or .Values.bots.existingSecret (not .Values.payments.demoEnabled) }}{{ fail "demo bots require demo payments and no live bot secret" }}{{ end }}
+  CONTINUITY_BOT_CONFIG: '{"demo_enabled":true}'
+  {{- end }}
   {{- if not .Values.archive.existingSecret }}
   CONTINUITY_ARCHIVE_CONFIG: {{ mergeOverwrite (deepCopy .Values.archive.config) (dict "enabled" .Values.archive.enabled) | toJson | quote }}
   {{- end }}

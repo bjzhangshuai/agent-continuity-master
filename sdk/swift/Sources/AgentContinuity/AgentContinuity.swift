@@ -299,6 +299,10 @@ public actor AgentContinuityClient {
     public func controlRun(_ id: String, action: String) async throws -> JSONValue { try await request("POST", "/v1/orchestration/runs/\(escaped(id))/\(escaped(action))") }
     public func issueFiscal(_ id: String, buyer: JSONValue) async throws -> JSONValue { try await request("POST", "/v1/billing/invoices/\(escaped(id))/fiscal", body: buyer) }
     public func getSettlement(_ id: String) async throws -> JSONValue { try await request("GET", "/v1/commerce/settlements/\(escaped(id))") }
+    public func plans(organization: String = "") async throws -> JSONValue { try await request("GET", "/v1/billing/plans?organization_id=\(escaped(organization))") }
+    public func orderPlan(_ order: JSONValue, key: String) async throws -> JSONValue { try await request("POST", "/v1/billing/plan-orders", body: order, key: key) }
+    public func submitBot(task: String, bot: String, text: String, key: String, attachments: [JSONValue] = []) async throws -> JSONValue { try await request("POST", "/v1/tasks/\(escaped(task))/bots/\(escaped(bot))/messages", body: ["text":JSONValue.string(text), "attachments": JSONValue.array(attachments)], key: key) }
+    public func botTurn(task: String, id: String) async throws -> JSONValue { try await request("GET", "/v1/tasks/\(escaped(task))/bot-turns/\(escaped(id))") }
     public func listInvoices() async throws -> JSONValue { try await request("GET", "/v1/billing/invoices?limit=200") }
     public func getInvoice(_ id: String) async throws -> JSONValue { try await request("GET", "/v1/billing/invoices/\(escaped(id))") }
     public func quoteInvoice(period: JSONValue) async throws -> JSONValue { try await request("POST", "/v1/billing/quote", body: period) }

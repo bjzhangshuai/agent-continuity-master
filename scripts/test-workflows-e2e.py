@@ -26,7 +26,7 @@ def main():
         'CONTINUITY_KMS_CONFIG':json.dumps({'current':'local-aws-v1','simulation':True,'keys':[{'id':'local-aws-v1','cloud':'aws','key_id':'simulated-key'}]})}
     # No inherited live provider/identity configuration may bleed into the fixture.
     for key in list(env):
-        if key.startswith('CONTINUITY_') and (key.endswith('_FILE') or key.startswith(('CONTINUITY_ARCHIVE','CONTINUITY_OIDC','CONTINUITY_SCIM','CONTINUITY_OTLP','CONTINUITY_TREASURY','CONTINUITY_BILLING_PRICE'))): env.pop(key,None)
+        if key.startswith('CONTINUITY_') and (key.endswith('_FILE') or key.startswith(('CONTINUITY_BOT_CONFIG','CONTINUITY_PLAN_CONFIG','CONTINUITY_ARCHIVE','CONTINUITY_OIDC','CONTINUITY_SCIM','CONTINUITY_OTLP','CONTINUITY_TREASURY','CONTINUITY_BILLING_PRICE'))): env.pop(key,None)
     binary=state/'server'
     subprocess.run(['go','build','-p','2','-o',str(binary),'./cmd/server'],cwd=ROOT,env=env,check=True)
     base='http://127.0.0.1:18081'

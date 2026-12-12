@@ -98,6 +98,7 @@ type CaptureResult struct {
 }
 
 type ResumeRequest struct {
+	BotTurns         []protocol.BotTurn
 	ExecutionReports []protocol.ExecutionReport
 	Task             protocol.Task
 	Events           []protocol.Event

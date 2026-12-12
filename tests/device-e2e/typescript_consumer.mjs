@@ -19,4 +19,23 @@ await client.bindTaskAgent(taskID, {agent_id: String(agent.agent_id), resume_mod
 const event = await runtime.queueEvent(taskID, "agent.message.created", {text: "TypeScript 设备已接续任务", progress: 70}, {agentID: String(agent.agent_id), providerID: "codebuddy"});
 const second = await runtime.syncOnce();
 assert.equal(second.pushed, 1);
-console.log(JSON.stringify({task_id: taskID, event_id: event.event_id, device_id: identity.device_id, agent_id: agent.agent_id}));
+const turnID = process.env.CONTINUITY_E2E_TURN_ID;
+if (turnID) {
+  const plans = await client.plans();
+  assert.equal(plans.status.daily_messages_used, 2);
+  assert.equal(plans.status.daily_bot_replies_used, 1);
+  assert.equal(plans.status.effective.daily_bot_replies, 500);
+  const replay = await client.submitBot(taskID, "expert", "跨设备专家咨询", "sdk-question");
+  assert.equal(replay.id, turnID);
+  let turn = replay;
+  for (let i = 0; i < 40 && turn.status !== "completed"; i++) {
+    await new Promise(resolve => setTimeout(resolve, 150));
+    turn = await client.botTurn(taskID, turnID);
+  }
+  assert.equal(turn.status, "completed");
+  const pack = await client.continuityPackage(taskID, "codebuddy");
+  assert.equal(pack.bot_turns.length, 1);
+  assert.equal(pack.bot_turns[0].reply, turn.reply);
+  assert.equal((await client.plans()).status.daily_bot_replies_used, 1);
+}
+console.log(JSON.stringify({bot_verified: Boolean(turnID), task_id: taskID, event_id: event.event_id, device_id: identity.device_id, agent_id: agent.agent_id}));

@@ -41,7 +41,7 @@ def validate_production_values(v):
             raise ValueError('Replace placeholder ingress host')
         if not any(host in entry.get('hosts', []) and entry.get('secretName') for entry in ingress['tls']):
             raise ValueError('Ingress requires a TLS Secret covering its host')
-    if v['payments']['demoEnabled'] or v['treasury']['demoEnabled'] or v['workflows']['demoEnabled'] or v['kms']['config'].get('simulation', False):
+    if v['bots']['demoEnabled'] or v['payments']['demoEnabled'] or v['treasury']['demoEnabled'] or v['workflows']['demoEnabled'] or v['kms']['config'].get('simulation', False):
         raise ValueError('Production must disable demo payments and treasury')
 
 def main():
@@ -132,13 +132,14 @@ def main():
             if not v['networkPolicy']['brokerPeers']: raise ValueError('Production requires explicit brokerPeers')
             if not config.get('targets') or any(t.get('provider') == 'filesystem' for t in config['targets']): raise ValueError('Production requires real object storage targets')
             if any('.invalid' in t.get('endpoint', '') for t in config['targets']): raise ValueError('Replace placeholder cloud endpoints')
-    for component, root in [('workflows','/run/workflows/'),('kms','/run/kms/')]:
+    for component, root in [('bots','/run/bots/'),('workflows','/run/workflows/'),('kms','/run/kms/')]:
         name=v[component]['existingSecret']
         if not name:continue
         cfg=json.loads(base64.b64decode(secret(name,['config.json'])['config.json']))
         if args.production and (cfg.get('simulation') or cfg.get('demo_enabled')):
             raise ValueError(f'Production {component} cannot use simulation')
         objects=[cfg,*cfg.get('agents',{}).values(),*cfg.get('keys',[])]
+        if component=='bots': objects.extend([*cfg.get('bots',{}).values(),*cfg.get('models',{}).values()])
         for obj in objects:
             for key,path in obj.items():
                 if key.endswith('_file') and path:

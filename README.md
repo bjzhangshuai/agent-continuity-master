@@ -1,5 +1,9 @@
 # Agent Continuity
 
+[机器人工作台](docs/bot-studio.zh-CN.md) 介绍机器人发布、社交渠道、多模型协作、私聊记忆、知识库及模型预算。
+
+[按条同步、制品云空间、带宽和机器人套餐](docs/plans-and-bots.zh-CN.md) 提供套餐模板、下单与退款流程、社交平台绑定和部署验收步骤。
+
 本轮新增能力、模拟边界与部署方式见 [五项闭环交付与验收](docs/workflow-closure-2026-11-07.zh-CN.md)：A2A/MCP、多 Agent 编排、分账提现、蓝/红字票据、四云 KMS。
 
 本地 CodeBuddy 插件、MinIO、跨设备和支付演示的查看步骤见

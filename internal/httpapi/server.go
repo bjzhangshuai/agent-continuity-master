@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/trace"
 	"io"
 	"log/slog"
 	"mime"
@@ -25,22 +27,25 @@ import (
 	artifactstore "github.com/agent-continuity/agent-continuity-master/internal/artifact"
 	"github.com/agent-continuity/agent-continuity-master/internal/auth"
 	"github.com/agent-continuity/agent-continuity-master/internal/billing"
+	"github.com/agent-continuity/agent-continuity-master/internal/bots"
 	"github.com/agent-continuity/agent-continuity-master/internal/commerce"
 	"github.com/agent-continuity/agent-continuity-master/internal/identity"
 	"github.com/agent-continuity/agent-continuity-master/internal/kms"
 	"github.com/agent-continuity/agent-continuity-master/internal/observability"
 	"github.com/agent-continuity/agent-continuity-master/internal/orchestration"
 	"github.com/agent-continuity/agent-continuity-master/internal/payments"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/secrets"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage"
 	"github.com/agent-continuity/agent-continuity-master/internal/treasury"
 	webhookdispatcher "github.com/agent-continuity/agent-continuity-master/internal/webhook"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"go.opentelemetry.io/otel/trace"
 )
 
 type Server struct {
+	catalog            protocol.PlanCatalog
+	directS3           bool
+	bots               *bots.Service
 	keyManager         *kms.Manager
 	orchestrator       *orchestration.Service
 	commerce           *commerce.Service
@@ -107,10 +112,16 @@ func New(store storage.Store, artifacts *artifactstore.Service, tokens *auth.Man
 	for _, option := range options {
 		option(server)
 	}
+	if server.catalog.Version == "" {
+		server.catalog, _ = plans.Parse("", server.billing.PriceBook.TestMode, server.billing.PriceBook.Currencies)
+	}
 	return server
 }
 
 func (s *Server) StartBackground(ctx context.Context) {
+	if s.bots != nil {
+		go s.bots.Run(ctx)
+	}
 	if s.orchestrator != nil {
 		go s.orchestrator.Run(ctx, s.logger)
 	}
@@ -125,6 +136,9 @@ func (s *Server) StartBackground(ctx context.Context) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.registerWorkflowRoutes(mux)
+	mux.HandleFunc("GET /v1/billing/plans", s.listPlans)
+	mux.HandleFunc("POST /v1/billing/plan-orders", s.orderPlan)
+	s.registerBots(mux)
 	s.registerVaultRoutes(mux)
 	mux.HandleFunc("POST /a2a/v1", s.standardA2A)
 	mux.HandleFunc("GET /v1/health/live", s.live)
@@ -269,6 +283,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /agentcontinuity.v1.ContinuityService/GetContinuityPackage", s.connectGetContinuityPackage)
 	mux.HandleFunc("GET /app.js", s.staticAsset)
 	mux.HandleFunc("GET /workflows.js", s.staticAsset)
+	mux.HandleFunc("GET /bots.js", s.staticAsset)
 	mux.HandleFunc("GET /archive.js", s.staticAsset)
 	mux.HandleFunc("GET /billing.js", s.staticAsset)
 	mux.HandleFunc("GET /refunds.js", s.staticAsset)
@@ -281,7 +296,8 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) instrument(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID, _ := protocol.NewID("req")
-		r = r.WithContext(context.WithValue(r.Context(), requestIDContextKey{}, requestID))
+		ctx := context.WithValue(r.Context(), requestIDContextKey{}, requestID)
+		r = r.WithContext(context.WithValue(ctx, transferControllerKey{}, w))
 		w.Header().Set("X-Request-ID", requestID)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -605,6 +621,10 @@ func (s *Server) appendEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid_event_signature", err.Error())
 		return
 	}
+	if err := s.pace(r, value.TaskID, value); err != nil {
+		writeStorageError(w, err)
+		return
+	}
 	result, err := s.store.AppendEvent(r.Context(), value)
 	if err != nil {
 		writeStorageError(w, err)
@@ -635,6 +655,10 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 		writeStorageError(w, err)
 		return
 	}
+	if err = s.pace(r, r.PathValue("taskID"), items); err != nil {
+		writeStorageError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"events": items, "next_cursor": eventCursor(items, after)})
 }
 
@@ -655,6 +679,9 @@ func (s *Server) putArtifact(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		writeStorageError(w, err)
+		return
+	}
+	if !s.checkSpace(w, r, r.ContentLength, artifactID, r.Header.Get("X-Artifact-Version")) || !s.paceUpload(w, r, taskID) {
 		return
 	}
 	digest := r.Header.Get("X-Content-SHA256")
@@ -748,7 +775,13 @@ func (s *Server) getArtifact(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, value.Filename))
 	w.Header().Set("ETag", `"`+value.ContentHash+`"`)
 	w.Header().Set("Cache-Control", "private, immutable")
-	http.ServeContent(w, r, value.Filename, value.CreatedAt, file)
+	t, e := s.taskTransfer(r, value.TaskID)
+	if e != nil {
+		writeStorageError(w, e)
+		return
+	}
+	t.w = w
+	http.ServeContent(pacedWriter{w, t}, r, value.Filename, value.CreatedAt, file)
 }
 
 func (s *Server) createInvitation(w http.ResponseWriter, r *http.Request) {
@@ -1019,6 +1052,19 @@ func writeInternal(w http.ResponseWriter, err error) {
 }
 func writeStorageError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, plans.ErrMessages), errors.Is(err, plans.ErrReplies):
+		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(time.Now().UTC().Truncate(24*time.Hour).Add(24*time.Hour)).Seconds())+1))
+		code := "message_quota_exceeded"
+		if errors.Is(err, plans.ErrReplies) {
+			code = "bot_quota_exceeded"
+		}
+		writeError(w, 429, code, err.Error())
+	case errors.Is(err, plans.ErrBudget):
+		writeError(w, 429, "model_budget_exceeded", err.Error())
+	case errors.Is(err, plans.ErrCloud):
+		writeError(w, 507, "cloud_quota_exceeded", err.Error())
+	case errors.Is(err, plans.ErrBot):
+		writeError(w, 403, "bot_plan_required", err.Error())
 	case errors.Is(err, archive.ErrQueueFull):
 		w.Header().Set("Retry-After", "30")
 		writeError(w, 503, "archive_queue_full", "归档积压达到上限，请稍后重试 / Archive backlog limit reached")

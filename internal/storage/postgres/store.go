@@ -11,15 +11,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/agent-continuity/agent-continuity-master/internal/archive"
 	"github.com/agent-continuity/agent-continuity-master/internal/metering"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage"
 	"github.com/agent-continuity/agent-continuity-master/migrations"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Store struct {
@@ -244,6 +244,15 @@ func scanTask(row rowScanner) (protocol.Task, error) {
 }
 
 func (s *Store) AppendEvent(ctx context.Context, value protocol.Event) (protocol.AppendResult, error) {
+	for attempt := 0; ; attempt++ {
+		result, err := s.appendEvent(ctx, value)
+		var pg *pgconn.PgError
+		if attempt >= 5 || !errors.As(err, &pg) || pg.Code != "40001" {
+			return result, err
+		}
+	}
+}
+func (s *Store) appendEvent(ctx context.Context, value protocol.Event) (protocol.AppendResult, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return protocol.AppendResult{}, err
@@ -320,6 +329,11 @@ func (s *Store) AppendEvent(ctx context.Context, value protocol.Event) (protocol
 	}
 	value.ReceivedAtServer = received
 	usage := metering.AcceptedEvent(value, taskAccount, taskOrganization)
+	if usage.Metric == "sync.message" {
+		if err = charge(ctx, tx, plans.Scope(taskAccount, taskOrganization), received, nil); err != nil {
+			return protocol.AppendResult{}, err
+		}
+	}
 	if _, err = tx.Exec(ctx, `INSERT INTO usage_records(usage_id,account_id,organization_id,metric,quantity,unit,resource_id,idempotency_key,metadata,recorded_at) VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8,$9,$10)`, usage.ID, usage.AccountID, usage.OrganizationID, usage.Metric, usage.Quantity, usage.Unit, usage.ResourceID, usage.IdempotencyKey, []byte(usage.Metadata), usage.RecordedAt); err != nil {
 		return protocol.AppendResult{}, err
 	}
@@ -681,6 +695,9 @@ func mapError(err error) error {
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
 		case "P0001":
+			if pgErr.Message == "cloud_quota_exceeded" {
+				return plans.ErrCloud
+			}
 			if pgErr.Message == "archive_queue_full" {
 				return archive.ErrQueueFull
 			}

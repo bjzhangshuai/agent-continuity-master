@@ -69,7 +69,7 @@
     "ordering": "causal DAG; server_sequence is a pull cursor, not causal order",
     "signing": "AC-EVENT-1 Ed25519 portable signing; legacy Go encoding accepted",
     "resume": "portable rehydrate; native resume requires adapter detection",
-    "billing": "accepted-event/1: event and api.mutation usage commit atomically; duplicates add zero; task owner or organization is payer",
+    "billing": "accepted-event/1: event and sync.message (chat) or api.mutation (other events) usage commit atomically; duplicates add zero; task owner or organization is payer",
     "audit": "signed events preserve device provenance; HTTP audit/webhook enqueue are currently best-effort",
     "distributed_transactions": "PostgreSQL transactional outbox + JetStream at-least-once + idempotent worker; no cross-cloud XA",
     "currency": "integer minor units; CNY/USD/EUR; provider fees and model token bills are separate",
@@ -78,6 +78,8 @@
     "key_management": "server secret envelope encryption with AWS/Alibaba/Tencent/Azure KMS; tenant AAD; rotating version registry; cloud account validation still required"
   },
   "billing_api": {
+    "plans": "/v1/billing/plans",
+    "plan_orders": "/v1/billing/plan-orders",
     "invoices": "/v1/billing/invoices",
     "usage": "/v1/usage",
     "receipt_type": "non-tax",

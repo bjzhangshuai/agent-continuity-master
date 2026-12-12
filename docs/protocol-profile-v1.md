@@ -20,12 +20,14 @@ The package schema accepts historical `null` encodings for empty collections whe
 | Artifacts | Upload bounded/chunked content; verify digest; preserve manifest and archive receipt; do not call queued content archived until job success |
 | Collaboration | Scoped invitation and participants; preserve conflicts and provenance; do not silently overwrite another branch |
 | Resume | Export complete readable context or selected manifests; advertise native resume only after compatible runtime detection; otherwise rehydrate |
-| Usage | Server records one accepted event as one `api.mutation` operation in the event transaction; duplicate/failed transaction adds zero; payer is Task owner or organization, actor retained in metadata |
+| Usage | Each accepted chat event uses one `sync.message`. Other events use `api.mutation`. The transaction attributes usage to the task owner or organization and retains the actor in metadata. Retries add zero. |
 | Audit | Signed Event history is device provenance. HTTP AuditEvent includes actor/action/resource/time/request correlation, but currently its write is best-effort after business state. Do not claim lossless financial compliance audit |
 | Finance | Integer minor units; use stable idempotency keys for issue/pay/refund; only verified provider success changes payment/refund state; original invoice/receipt immutable; credit note is not a tax invoice |
 | Compatibility | Additive fields only within a compatible version; preserve unknown extensions; unsupported required behavior must be surfaced to the host, not silently assumed |
 
-Event metering starts with this release. Previously accepted events are not retroactively charged or reassigned; issued invoices remain immutable. Non-event mutation accounting and artifact upload metering still have separate post-commit paths; do not extrapolate the event atomicity guarantee to every meter. This platform does not verify a model vendor's token consumption simply because an SDK supplies metadata.
+See [bot studio](bot-studio.zh-CN.md) for task-scoped publication, knowledge, memory, social callbacks and multimodal turns. Completed bot turns include optional `attachments`, `participants`, `sources` and `model_usage`. Explicit private memory commands are excluded from continuation history. Model cost uses millionths of CNY and the server-side model registry. The `estimated` field identifies usage without complete provider counters.
+
+See [plan and bot allowances](plans-and-bots.zh-CN.md) for UTC resets, quota errors and prepaid credits. Previously accepted events are not retroactively charged or reassigned; issued invoices remain immutable. Non-event mutation accounting and artifact upload metering still have separate post-commit paths; do not extrapolate the event atomicity guarantee to every meter. This platform does not verify a model vendor's token consumption simply because an SDK supplies metadata.
 
 ## Relationship to other protocols
 

@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/agent-continuity/agent-continuity-master/internal/billing"
-	"github.com/agent-continuity/agent-continuity-master/internal/operations"
-	"github.com/agent-continuity/agent-continuity-master/internal/tenancy"
-	"github.com/agent-continuity/agent-continuity-master/internal/treasury"
 	"time"
 
+	"github.com/agent-continuity/agent-continuity-master/internal/billing"
+	"github.com/agent-continuity/agent-continuity-master/internal/operations"
+	"github.com/agent-continuity/agent-continuity-master/internal/plans"
+	"github.com/agent-continuity/agent-continuity-master/internal/tenancy"
+	"github.com/agent-continuity/agent-continuity-master/internal/treasury"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
 )
 
@@ -25,6 +26,10 @@ var (
 )
 
 type Store interface {
+	ConfigurePlans(context.Context, plans.Policy) error
+	PlanStatus(context.Context, string, string) (protocol.PlanStatus, error)
+	ReserveTransfer(context.Context, string, string, int64) (time.Duration, error)
+	ListBotTurns(context.Context, string, int) ([]operations.Record, error)
 	operations.Repository
 	tenancy.Repository
 	billing.Repository
