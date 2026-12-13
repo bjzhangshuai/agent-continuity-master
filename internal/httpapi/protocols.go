@@ -117,8 +117,10 @@ func mcpTools() []map[string]any {
 	return []map[string]any{
 		{"name": "task.list", "description": "List continuity tasks visible to the authenticated account.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 500}}, "additionalProperties": false}},
 		{"name": "task.get", "description": "Get one continuity task without loading event payloads.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"task_id": map[string]string{"type": "string"}}, "required": []string{"task_id"}, "additionalProperties": false}},
+		{"name": "knowledge.get", "description": "Read branch-specific knowledge. Only confirmed items are current. Review conflicts and proposals.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"task_id": map[string]string{"type": "string"}}, "required": []string{"task_id"}, "additionalProperties": false}},
 		{"name": "continuity.get", "description": "Get a portable continuity package with causal events and artifact manifests.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"task_id": map[string]string{"type": "string"}, "target_agent": map[string]string{"type": "string"}}, "required": []string{"task_id"}, "additionalProperties": false}},
 		{"name": "event.append", "description": "Append a device-signed universal event to a task.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"task_id": map[string]string{"type": "string"}, "event": map[string]string{"type": "object"}}, "required": []string{"task_id", "event"}, "additionalProperties": false}},
+		{"name": "knowledge.append", "description": "Append a device-signed knowledge.recorded or knowledge.applied event.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"task_id": map[string]string{"type": "string"}, "event": map[string]string{"type": "object"}}, "required": []string{"task_id", "event"}, "additionalProperties": false}},
 	}
 }
 
@@ -151,7 +153,7 @@ func (s *Server) callMCPTool(r *http.Request, claims auth.Claims, name string, a
 			return nil, firstError(err, storage.ErrUnauthorized)
 		}
 		return s.store.GetTask(r.Context(), input.TaskID)
-	case "continuity.get":
+	case "knowledge.get", "continuity.get":
 		if !auth.HasScope(claims, "tasks:read") {
 			return nil, storage.ErrUnauthorized
 		}
@@ -162,8 +164,11 @@ func (s *Server) callMCPTool(r *http.Request, claims auth.Claims, name string, a
 		if json.Unmarshal(arguments, &input) != nil || input.TaskID == "" {
 			return nil, errors.New("task_id is required")
 		}
+		if name == "knowledge.get" {
+			return s.knowledgeForAccount(r, claims, input.TaskID)
+		}
 		return s.continuityForAccount(r, claims, input.TaskID, input.TargetAgent)
-	case "event.append":
+	case "knowledge.append", "event.append":
 		if !auth.HasScope(claims, "tasks:write") {
 			return nil, storage.ErrUnauthorized
 		}
@@ -173,6 +178,9 @@ func (s *Server) callMCPTool(r *http.Request, claims auth.Claims, name string, a
 		}
 		if json.Unmarshal(arguments, &input) != nil || input.TaskID == "" {
 			return nil, errors.New("task_id and event are required")
+		}
+		if name == "knowledge.append" && !protocol.IsKnowledge(input.Event) {
+			return nil, protocol.ErrKnowledge
 		}
 		return s.appendSignedProtocolEvent(r, claims, input.TaskID, input.Event)
 	default:
@@ -277,6 +285,13 @@ func (s *Server) continuityForAccount(r *http.Request, claims auth.Claims, taskI
 		Snapshots:       snapshots,
 		GeneratedAt:     now,
 	}
+	for _, e := range events {
+		if protocol.IsKnowledge(e) {
+			v := protocol.ProjectKnowledge(task, events, now)
+			pack.Extensions = &protocol.PackageExtensions{Knowledge: &v}
+			break
+		}
+	}
 	return pack, s.pace(r, taskID, pack)
 }
 
@@ -343,4 +358,35 @@ func firstError(actual, fallback error) error {
 		return actual
 	}
 	return fallback
+}
+
+func (s *Server) knowledge(w http.ResponseWriter, r *http.Request) {
+	claims, ok := s.authorizeScope(w, r, "tasks:read")
+	if !ok {
+		return
+	}
+	view, err := s.knowledgeForAccount(r, claims, r.PathValue("taskID"))
+	if err != nil {
+		writeStorageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) knowledgeForAccount(r *http.Request, claims auth.Claims, id string) (protocol.KnowledgeView, error) {
+	var view protocol.KnowledgeView
+	allowed, err := s.taskAccessAllowed(r, claims, id, protocol.PermissionRead)
+	if err != nil || !allowed {
+		return view, firstError(err, storage.ErrUnauthorized)
+	}
+	task, err := s.store.GetTask(r.Context(), id)
+	if err != nil {
+		return view, err
+	}
+	events, err := s.allEvents(r, id)
+	if err != nil {
+		return view, err
+	}
+	view = protocol.ProjectKnowledge(task, events, time.Now())
+	return view, s.pace(r, id, view)
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agent-continuity/agent-continuity-master/internal/auth"
+	"github.com/agent-continuity/agent-continuity-master/internal/license"
 	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage"
 	"github.com/agent-continuity/agent-continuity-master/pkg/protocol"
@@ -370,6 +371,10 @@ func containsString(values []string, wanted string) bool {
 
 func syncStorageCode(err error) string {
 	switch {
+	case errors.Is(err, license.ErrRequired):
+		return "deployment_license_required"
+	case errors.Is(err, protocol.ErrKnowledge):
+		return "invalid_knowledge"
 	case errors.Is(err, plans.ErrMessages):
 		return "message_quota_exceeded"
 	case errors.Is(err, storage.ErrSequenceReplay):

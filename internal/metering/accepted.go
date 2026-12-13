@@ -21,11 +21,21 @@ func AcceptedEvent(event protocol.Event, owner, organization string) protocol.Us
 		"metering_contract": "accepted-event/1",
 	})
 	metric, unit := "api.mutation", "operation"
-	switch event.Type {
-	case "human.message.created", "agent.message.created", "input.created", "output.created", "user.input", "agent.output":
+	if IsMessage(event.Type) {
 		metric, unit = "sync.message", "message"
 	}
 	return protocol.UsageRecord{ID: id, AccountID: owner, OrganizationID: organization,
 		Metric: metric, Quantity: 1, Unit: unit, ResourceID: event.EventID,
 		IdempotencyKey: id, Metadata: metadata, RecordedAt: event.ReceivedAtServer}
+}
+
+var MessageTypes = []string{"human.message.created", "agent.message.created", "input.created", "output.created", "user.input", "agent.output"}
+
+func IsMessage(kind string) bool {
+	for _, t := range MessageTypes {
+		if t == kind {
+			return true
+		}
+	}
+	return false
 }

@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-continuity:knowledge-view:1",
+  "title": "Agent Continuity task knowledge view",
+  "type": "object",
+  "required": [
+    "profile",
+    "task_id",
+    "generated_at",
+    "items"
+  ],
+  "properties": {
+    "profile": {
+      "const": "agent-continuity/knowledge/1"
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "profile",
+          "key",
+          "kind",
+          "state",
+          "text",
+          "evidence_event_ids",
+          "supersedes_event_ids",
+          "event_id",
+          "branch_id",
+          "account_id",
+          "device_id",
+          "status"
+        ],
+        "properties": {
+          "profile": {
+            "const": "agent-continuity/knowledge/1"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,95}$"
+          },
+          "kind": {
+            "enum": [
+              "fact",
+              "constraint",
+              "decision",
+              "assumption",
+              "open_question",
+              "next_action"
+            ]
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "confirmed",
+              "withdrawn"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "\\S"
+          },
+          "evidence_event_ids": {
+            "$ref": "#/$defs/refs",
+            "minItems": 1
+          },
+          "supersedes_event_ids": {
+            "$ref": "#/$defs/refs"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "event_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "branch_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "account_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "device_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "confirmed",
+              "proposed",
+              "conflict",
+              "expired",
+              "withdrawn"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "withdrawn"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "supersedes_event_ids": {
+                  "minItems": 1
+                },
+                "valid_until": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "proposed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "supersedes_event_ids": {
+                  "maxItems": 0
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "assumption",
+                    "open_question",
+                    "next_action"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "state": {
+                  "enum": [
+                    "proposed",
+                    "withdrawn"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "unverified_event_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "superseded_event_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "receipt_event_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "refs": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    }
+  }
+}

@@ -202,6 +202,31 @@ func run(args []string) error {
 			printJSON(value)
 			return nil
 		}
+	case "knowledge":
+		if len(args) == 3 && args[1] == "get" {
+			v, err := api.Knowledge(ctx, args[2])
+			if err != nil {
+				return err
+			}
+			printJSON(v)
+			return nil
+		}
+		if len(args) == 4 && (args[1] == "record" || args[1] == "receipt") {
+			var payload map[string]json.RawMessage
+			if json.Unmarshal([]byte(args[3]), &payload) != nil || payload == nil {
+				return protocol.ErrKnowledge
+			}
+			payload["profile"], _ = json.Marshal(protocol.KnowledgeProfile)
+			data, err := json.Marshal(payload)
+			if err != nil {
+				return err
+			}
+			kind := protocol.KnowledgeRecorded
+			if args[1] == "receipt" {
+				kind = protocol.KnowledgeApplied
+			}
+			return appendEvent(ctx, api, stateStore, keyring, outbox, args[2], kind, string(data), false, false)
+		}
 	case "event":
 		if len(args) >= 5 && args[1] == "append" {
 			return appendEvent(ctx, api, stateStore, keyring, outbox, args[2], args[3], args[4], contains(args[5:], "--offline"), contains(args[5:], "--encrypt"))
@@ -416,6 +441,11 @@ func appendEvent(ctx context.Context, api *client.Client, stateStore *daemon.Sta
 		return err
 	}
 	payload := json.RawMessage(payloadText)
+	// Match the wire bytes sent by encoding/json before computing the digest.
+	payload, err = json.Marshal(payload)
+	if err != nil {
+		return err
+	}
 	contentType := "application/json"
 	if encrypt {
 		key, version, err := ensureTaskKey(ctx, api, state, keyring, taskID, 0)
@@ -703,5 +733,5 @@ func contains(values []string, want string) bool {
 }
 func printJSON(value any) { data, _ := json.MarshalIndent(value, "", "  "); fmt.Println(string(data)) }
 func usage() error {
-	return errors.New("usage: agentcloud login ACCOUNT [SUBJECT]|logout|status|doctor|mcp stdio|device list|device init NAME|agent list|task list|task create TITLE OBJECTIVE|task inspect ID|task resume ID [AGENT]|task share ID [read|write] [--qr FILE]|task key rotate ID|event append TASK TYPE JSON [--offline] [--encrypt]|conflict list TASK|conflict resolve TASK CONFLICT STRATEGY [NOTES]|artifact upload TASK ARTIFACT FILE [--parent VERSION] [--encrypt] [--upload-id ID]|artifact download TASK ARTIFACT DEST|artifact peer-serve FILE ADDRESS [--ttl SECONDS] [--allow-public]|artifact peer-download URL TOKEN SHA256 DEST|adapter discover|capture|resume ...|sync [pause|resume|status|bandwidth BPS]|invite accept TOKEN")
+	return errors.New("usage: agentcloud login ACCOUNT [SUBJECT]|logout|status|doctor|mcp stdio|device list|device init NAME|agent list|task list|task create TITLE OBJECTIVE|task inspect ID|task resume ID [AGENT]|task share ID [read|write] [--qr FILE]|task key rotate ID|knowledge get TASK|knowledge record TASK JSON|knowledge receipt TASK JSON|event append TASK TYPE JSON [--offline] [--encrypt]|conflict list TASK|conflict resolve TASK CONFLICT STRATEGY [NOTES]|artifact upload TASK ARTIFACT FILE [--parent VERSION] [--encrypt] [--upload-id ID]|artifact download TASK ARTIFACT DEST|artifact peer-serve FILE ADDRESS [--ttl SECONDS] [--allow-public]|artifact peer-download URL TOKEN SHA256 DEST|adapter discover|capture|resume ...|sync [pause|resume|status|bandwidth BPS]|invite accept TOKEN")
 }

@@ -21,6 +21,7 @@ const (
 )
 
 var ServerSyncCapabilities = []string{
+	KnowledgeCapability,
 	SyncCapabilityBatchPush,
 	SyncCapabilityCursorPull,
 	SyncCapabilityMissingDiscovery,

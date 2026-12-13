@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-continuity:knowledge-receipt:1",
+  "title": "Agent Continuity knowledge.applied payload v1",
+  "description": "Contract for one signed task event. Envelope verification, ancestry, authorization and conflict handling are separate checks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "profile",
+    "applied_event_ids",
+    "pending_event_ids"
+  ],
+  "properties": {
+    "profile": {
+      "const": "agent-continuity/knowledge/1"
+    },
+    "applied_event_ids": {
+      "$ref": "#/$defs/refs"
+    },
+    "pending_event_ids": {
+      "$ref": "#/$defs/refs"
+    }
+  },
+  "$defs": {
+    "refs": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "applied_event_ids": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "pending_event_ids": {
+          "minItems": 1
+        }
+      }
+    }
+  ]
+}

@@ -148,7 +148,7 @@ func (adapter Adapter) Capture(ctx context.Context, request adaptersdk.CaptureRe
 }
 
 func (Adapter) Resume(_ context.Context, request adaptersdk.ResumeRequest) (adaptersdk.ResumeResult, error) {
-	if len(request.BotTurns) == 0 && len(request.ExecutionReports) == 0 && request.Native != nil && request.Native.Provider == "codex" && request.Native.SessionRef != "" {
+	if request.Extensions == nil && len(request.BotTurns) == 0 && len(request.ExecutionReports) == 0 && request.Native != nil && request.Native.Provider == "codex" && request.Native.SessionRef != "" {
 		if err := validateSessionRef(request.Native.SessionRef); err != nil {
 			return adaptersdk.ResumeResult{}, err
 		}
@@ -166,7 +166,8 @@ func (Adapter) Resume(_ context.Context, request adaptersdk.ResumeRequest) (adap
 	summary := map[string]any{
 		"protocol_version":   adaptersdk.ContractVersion,
 		"task":               request.Task,
-		"events":             request.Events,
+		"events":             request.PromptEvents(),
+		"extensions":         request.Extensions,
 		"bot_turns":          request.BotTurns,
 		"execution_reports":  request.ExecutionReports,
 		"artifact_manifests": request.Artifacts,
@@ -175,7 +176,7 @@ func (Adapter) Resume(_ context.Context, request adaptersdk.ResumeRequest) (adap
 	if err != nil {
 		return adaptersdk.ResumeResult{}, err
 	}
-	return adaptersdk.ResumeResult{Mode: "rehydrate", Instructions: fmt.Sprintf("Resume this vendor-neutral task in Codex. Preserve provenance, causal order, unresolved branches, and artifact hashes.\n%s", data)}, nil
+	return adaptersdk.ResumeResult{Mode: "rehydrate", Instructions: fmt.Sprintf("Resume this vendor-neutral task in Codex. Preserve provenance, causal order, unresolved branches, and artifact hashes."+adaptersdk.KnowledgeGuidance+"\n%s", data)}, nil
 }
 
 func classify(nativeType string, payload, item map[string]any) (adaptersdk.RecordKind, bool, string) {

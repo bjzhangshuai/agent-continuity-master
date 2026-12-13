@@ -112,7 +112,7 @@ public static class Portable
         {
             "AC-EVENT-1", String(value.EventId), String(value.TaskId), String(value.BranchId), String(value.AccountId),
             String(value.ParticipantId ?? ""), String(value.AgentId ?? ""), String(value.ProviderId ?? ""), String(value.DeviceId), String(value.SessionRef ?? ""),
-            Strings(value.ParentEventIds), value.LogicalTime.WallTimeMs.ToString(), value.LogicalTime.Counter.ToString(), String(value.LogicalTime.Node), value.DeviceSequence.ToString(),
+            Strings(value.ParentEventIds ?? []), value.LogicalTime.WallTimeMs.ToString(), value.LogicalTime.Counter.ToString(), String(value.LogicalTime.Node), value.DeviceSequence.ToString(),
             String(value.EventType), String(value.SchemaVersion), String(value.ContentType), String(value.ContentDigest),
             Base64Url(WireJson(value.Payload)), Strings(value.ArtifactRefs), DateTimeOffset.Parse(value.CreatedAtClient).ToUnixTimeMilliseconds().ToString(), String(value.IdempotencyKey),
             Base64Url(WireJson(value.Extensions)),
@@ -145,7 +145,7 @@ public static class Portable
 
 public static class SyncCapabilities
 {
-    public static readonly List<string> All = ["batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee"];
+    public static readonly List<string> All = ["batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee", "knowledge_v1"];
 }
 
 public sealed record SyncTaskState(
@@ -212,6 +212,9 @@ public sealed class AgentContinuityClient(HttpClient httpClient, string baseUrl,
     public Task<JsonObject> AppendEventAsync(UniversalEvent value, CancellationToken cancellation = default) => RequestAsync<JsonObject>(HttpMethod.Post, $"/v1/tasks/{Uri.EscapeDataString(value.TaskId)}/events", value, cancellation);
     public Task<JsonObject> CreateAgentAsync(string name, string provider, List<string> capabilities, string model = "", CancellationToken cancellation = default) => RequestAsync<JsonObject>(HttpMethod.Post, "/v1/agents", new { name, provider, model, capabilities }, cancellation);
     public Task<JsonObject> BindTaskAgentAsync(string taskId, string agentId, string resumeMode, List<string> capabilities, string nativeSessionRef = "", CancellationToken cancellation = default) => RequestAsync<JsonObject>(HttpMethod.Post, $"/v1/tasks/{Uri.EscapeDataString(taskId)}/agents", new { agent_id = agentId, role = "contributor", native_session_ref = nativeSessionRef, resume_mode = resumeMode, capabilities }, cancellation);
+    public Task<JsonObject> KnowledgeAsync(string taskId, CancellationToken cancellation = default) =>
+        RequestAsync<JsonObject>(HttpMethod.Get, $"/v1/tasks/{Uri.EscapeDataString(taskId)}/knowledge", null, cancellation);
+
     public Task<JsonObject> ContinuityPackageAsync(string taskId, string targetAgent = "generic", CancellationToken cancellation = default) => RequestAsync<JsonObject>(HttpMethod.Get, $"/v1/tasks/{Uri.EscapeDataString(taskId)}/continuity-package?agent={Uri.EscapeDataString(targetAgent)}", null, cancellation);
     public Task<SyncHelloResponse> SyncHelloAsync(SyncHelloRequest value, CancellationToken cancellation = default) => RequestAsync<SyncHelloResponse>(HttpMethod.Post, "/v1/sync/hello", value, cancellation);
     public Task<SyncPushResponse> SyncPushAsync(string deviceId, List<UniversalEvent> events, CancellationToken cancellation = default) => RequestAsync<SyncPushResponse>(HttpMethod.Post, "/v1/sync/push", new { device_id = deviceId, events }, cancellation);
@@ -287,6 +290,18 @@ public sealed class DeviceRuntime(AgentContinuityClient client, DeviceIdentity i
     private string Key => $"runtime:{Identity.DeviceId}";
 
     public Task<JsonObject> RegisterAsync(CancellationToken cancellation = default) => Client.RegisterDeviceAsync(Identity, cancellation);
+    public Task<UniversalEvent> QueueKnowledgeAsync(string taskId, JsonObject record, EventOptions? options = null)
+    {
+        var payload = record.DeepClone().AsObject();
+        payload["profile"] = "agent-continuity/knowledge/1";
+        return QueueEventAsync(taskId, "knowledge.recorded", payload, options);
+    }
+
+    public Task<UniversalEvent> QueueKnowledgeReceiptAsync(string taskId, string[] applied, string[] pending, EventOptions? options = null) =>
+        QueueEventAsync(taskId, "knowledge.applied", new JsonObject {
+            ["profile"] = "agent-continuity/knowledge/1", ["applied_event_ids"] = JsonSerializer.SerializeToNode(applied),
+            ["pending_event_ids"] = JsonSerializer.SerializeToNode(pending) }, options);
+
     public async Task<UniversalEvent> QueueEventAsync(string taskId, string eventType, JsonNode payload, EventOptions? options = null)
     {
         await mutex.WaitAsync(); try {

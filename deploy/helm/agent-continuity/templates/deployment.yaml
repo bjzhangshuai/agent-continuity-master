@@ -99,6 +99,9 @@ spec:
             - configMapRef:
                 name: {{ include "agent-continuity.fullname" . }}-config
           env:
+            {{- if .Values.license.existingSecret }}
+            - {name: CONTINUITY_LICENSE_CONFIG_FILE, value: /run/license/config.json}
+            {{- end }}
             {{- if .Values.bots.existingSecret }}
             - {name: CONTINUITY_BOT_CONFIG_FILE, value: /run/bots/config.json}
             {{- end }}
@@ -189,6 +192,9 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
+            {{- if .Values.license.existingSecret }}
+            - {name: license, mountPath: /run/license, readOnly: true}
+            {{- end }}
             {{- if .Values.bots.existingSecret }}
             - {name: bot-secrets, mountPath: /run/bots, readOnly: true}
             {{- end }}
@@ -222,6 +228,10 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
+        {{- if .Values.license.existingSecret }}
+        - name: license
+          secret: {secretName: {{ .Values.license.existingSecret | quote }}, defaultMode: 0440}
+        {{- end }}
         {{- if .Values.bots.existingSecret }}
         - name: bot-secrets
           secret: {secretName: {{ .Values.bots.existingSecret }}, defaultMode: 0440}

@@ -13,7 +13,24 @@ if (!verifier.VerifySignature(Portable.FromBase64Url(value.Signature[4..]))) thr
 var runtime = new DeviceRuntime(new AgentContinuityClient(new HttpClient(), "http://127.0.0.1:18080"), identity, "acct_1", new MemoryRuntimeStore());
 await runtime.QueueEventAsync("task_1", "progress.updated", new JsonObject { ["percent"] = 20 });
 if ((await runtime.PendingEventsAsync()).Count != 1) throw new Exception("offline queue did not persist");
+var knowledge = await runtime.QueueKnowledgeAsync("task_1", JsonNode.Parse("""{"key":"format","kind":"fact","state":"confirmed","text":"JSONL","evidence_event_ids":["a"],"supersedes_event_ids":[]}""")!.AsObject());
+var receipt = await runtime.QueueKnowledgeReceiptAsync("task_1", [knowledge.EventId], []);
+if (knowledge.EventType != "knowledge.recorded" || receipt.ParentEventIds.Single() != knowledge.EventId) throw new Exception("knowledge handoff failed");
 Console.WriteLine("AgentContinuity .NET self-test passed");
+
+if (Environment.GetEnvironmentVariable("ACP_LIVE_TASK") is string task)
+{
+    var remote = new AgentContinuityClient(new HttpClient(), Environment.GetEnvironmentVariable("ACP_LIVE_URL")!, Environment.GetEnvironmentVariable("ACP_LIVE_TOKEN")!);
+    var device = new DeviceRuntime(remote, identity, Environment.GetEnvironmentVariable("ACP_LIVE_ACCOUNT")!, new MemoryRuntimeStore());
+    await device.RegisterAsync();
+    await device.SyncOnceAsync();
+    var current = (await remote.KnowledgeAsync(task))["items"]!.AsArray().Single(i => (string?)i!["key"] == "report.format")!;
+    if ((string?)current["status"] != "confirmed" || (string?)current["text"] != "JSONL") throw new Exception("missing confirmation");
+    var id = current["event_id"]!.GetValue<string>();
+    await device.QueueKnowledgeAsync(task, new JsonObject {["key"]="dotnet.review", ["kind"]="next_action", ["state"]="proposed", ["text"]="Check .NET", ["evidence_event_ids"]=new JsonArray(id), ["supersedes_event_ids"]=new JsonArray()});
+    await device.QueueKnowledgeReceiptAsync(task, [id], []);
+    if ((await device.SyncOnceAsync()).Pushed != 2) throw new Exception("live handoff failed");
+}
 
 var archiveClient = new AgentContinuityClient(new HttpClient(new ArchiveReceiptHandler()), "http://archive.test");
 await archiveClient.WaitStorageJobAsync("task", 1, TimeSpan.FromSeconds(1));

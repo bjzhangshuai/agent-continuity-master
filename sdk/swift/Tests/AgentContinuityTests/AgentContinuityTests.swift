@@ -39,6 +39,25 @@ final class ArchiveReceiptProtocol: URLProtocol {
         _ = try await runtime.queueEvent(taskID: "task_1", eventType: "progress.updated", payload: .object(["percent": .number(20)]))
         let pending = try await runtime.pendingEvents()
         precondition(pending.count == 1)
+        let knowledge = try await runtime.queueKnowledge(taskID: "task_1", record: ["key":.string("format"), "kind":.string("fact"), "state":.string("confirmed"), "text":.string("JSONL"), "evidence_event_ids":.array([.string(pending[0].eventID)]), "supersedes_event_ids":.array([])])
+        let receipt = try await runtime.queueKnowledgeReceipt(taskID: "task_1", applied: [knowledge.eventID], pending: [])
+        precondition(knowledge.eventType == "knowledge.recorded" && receipt.parentEventIDs == [knowledge.eventID])
+        let env = ProcessInfo.processInfo.environment
+        if let task = env["ACP_LIVE_TASK"] {
+            let remote = AgentContinuityClient(baseURL: URL(string: env["ACP_LIVE_URL"]!)!, token: env["ACP_LIVE_TOKEN"]!)
+            let device = DeviceRuntime(client: remote, identity: identity, accountID: env["ACP_LIVE_ACCOUNT"]!, store: MemoryRuntimeStore())
+            _ = try await device.register()
+            _ = try await device.syncOnce()
+            guard case let .object(view) = try await remote.knowledge(taskID: task),
+                  case let .array(items) = view["items"],
+                  let current = items.first(where: { if case let .object(k) = $0 { return k["key"] == .string("report.format") }; return false }),
+                  case let .object(k) = current, k["status"] == .string("confirmed"), k["text"] == .string("JSONL"),
+                  case let .string(id) = k["event_id"] else { throw CocoaError(.fileReadCorruptFile) }
+            _ = try await device.queueKnowledge(taskID: task, record: ["key":.string("swift.review"), "kind":.string("next_action"), "state":.string("proposed"), "text":.string("Check Swift"), "evidence_event_ids":.array([.string(id)]), "supersedes_event_ids":.array([])])
+            _ = try await device.queueKnowledgeReceipt(taskID: task, applied: [id], pending: [])
+            let report = try await device.syncOnce()
+            precondition(report.pushed == 2)
+        }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ArchiveReceiptProtocol.self]
         let archiveClient = AgentContinuityClient(baseURL: URL(string: "http://archive.test")!, session: URLSession(configuration: config))

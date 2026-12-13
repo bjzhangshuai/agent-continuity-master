@@ -168,7 +168,8 @@ func (adapter Adapter) Resume(_ context.Context, request adaptersdk.ResumeReques
 		"protocol_version":   adaptersdk.ContractVersion,
 		"target_agent":       adapter.Name(),
 		"task":               request.Task,
-		"events":             request.Events,
+		"events":             request.PromptEvents(),
+		"extensions":         request.Extensions,
 		"bot_turns":          request.BotTurns,
 		"execution_reports":  request.ExecutionReports,
 		"artifact_manifests": request.Artifacts,
@@ -176,7 +177,7 @@ func (adapter Adapter) Resume(_ context.Context, request adaptersdk.ResumeReques
 	if err != nil {
 		return adaptersdk.ResumeResult{}, err
 	}
-	return adaptersdk.ResumeResult{Mode: "rehydrate", Instructions: fmt.Sprintf("Continue this portable task in %s. Preserve causal order, provenance, unresolved conflicts, decisions, and Artifact hashes. Do not infer private reasoning that is absent from the package.\n%s", adapter.Profile.DisplayName, data)}, nil
+	return adaptersdk.ResumeResult{Mode: "rehydrate", Instructions: fmt.Sprintf("Continue this portable task in %s. Preserve causal order, provenance, unresolved conflicts, decisions, and Artifact hashes. Do not infer private reasoning that is absent from the package."+adaptersdk.KnowledgeGuidance+"\n%s", adapter.Profile.DisplayName, data)}, nil
 }
 
 func (adapter Adapter) isSessionRecord(nativeType string, native map[string]any) bool {

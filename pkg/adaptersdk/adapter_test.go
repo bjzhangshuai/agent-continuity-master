@@ -78,3 +78,32 @@ func TestJSONLReaderLeavesIncompleteRecordForNextCapture(t *testing.T) {
 func encodePublicKey(key ed25519.PublicKey) string {
 	return base64.RawURLEncoding.EncodeToString(key)
 }
+
+func TestCapturedDecisionUsesWireEventType(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := CapturedRecord{ID: "d1", Kind: RecordDecision, NativeType: "decision", OccurredAt: time.Unix(123, 0), Payload: json.RawMessage(`{ "choice": "JSONL <csv>" }`)}
+	events, err := Envelope([]CapturedRecord{rec}, EnvelopeOptions{TaskID: "t", AccountID: "a", DeviceID: "d", PrivateKey: priv})
+	if err != nil || len(events) != 1 {
+		t.Fatal("expected one signed decision", err)
+	}
+	wire, err := json.Marshal(events[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event protocol.Event
+	if err := json.Unmarshal(wire, &event); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Kind != "decision" || event.Type != "decision.recorded" {
+		t.Fatalf("capture=%s wire=%s", rec.Kind, event.Type)
+	}
+	if err := protocol.ValidateEvent(event, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := protocol.VerifyEventSignature(event, encodePublicKey(pub)); err != nil {
+		t.Fatal(err)
+	}
+}

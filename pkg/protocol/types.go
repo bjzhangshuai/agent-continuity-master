@@ -158,7 +158,12 @@ type ExecutionReport struct {
 	Output          string    `json:"output"`
 	UpdatedAt       time.Time `json:"updated_at"`
 }
+type PackageExtensions struct {
+	Knowledge *KnowledgeView `json:"agent-continuity/knowledge/1,omitempty"`
+}
+
 type ContinuityPackage struct {
+	Extensions       *PackageExtensions `json:"extensions,omitempty"`
 	BotTurns         []BotTurn          `json:"bot_turns,omitempty"`
 	ExecutionReports []ExecutionReport  `json:"execution_reports,omitempty"`
 	ProtocolVersion  string             `json:"protocol_version"`

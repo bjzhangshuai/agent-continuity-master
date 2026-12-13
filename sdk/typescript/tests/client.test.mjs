@@ -40,7 +40,13 @@ test("portable signature and offline queue", async () => {
   const decode = value => Buffer.from(value.replaceAll("-", "+").replaceAll("_", "/"), "base64");
   const publicKey = await crypto.subtle.importKey("raw", decode(identity.signing_public_key), {name: "Ed25519"}, false, ["verify"]);
   assert.equal(await crypto.subtle.verify("Ed25519", publicKey, decode(event.signature.slice(4)), portableEventSigningBytes(event)), true);
+  // v1 packages can encode a root event with a null parent list.
+  assert.equal(await crypto.subtle.verify("Ed25519", publicKey, decode(event.signature.slice(4)), portableEventSigningBytes({...event, parent_event_ids: null})), true);
   const runtime = new DeviceRuntime(new Client("http://127.0.0.1:1"), identity, "acct_1", new MemoryStore());
   await runtime.queueEvent("task_1", "progress.updated", {percent: 25});
   assert.equal((await runtime.pendingEvents()).length, 1);
+  const k = await runtime.queueKnowledge("task_1", {key:"format",kind:"fact",state:"confirmed",text:"JSONL",evidence_event_ids:[(await runtime.pendingEvents())[0].event_id],supersedes_event_ids:[]});
+  assert.equal(k.payload.profile, "agent-continuity/knowledge/1");
+  const receipt = await runtime.queueKnowledgeReceipt("task_1", [k.event_id], []);
+  assert.deepEqual(receipt.parent_event_ids, [k.event_id]);
 });
