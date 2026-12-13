@@ -1,6 +1,6 @@
 {
   "profile": "agent-continuity/1",
-  "revision": "2026-11-07",
+  "revision": "2026-12-13",
   "status": "project-contract",
   "industry_standard": false,
   "protocol_versions": [
@@ -12,7 +12,10 @@
   "schemas": {
     "continuity_package": "/v1/protocol/schemas/task-state-v1.schema.json",
     "usage_record": "/v1/protocol/schemas/usage-record-v1.schema.json",
-    "audit_event": "/v1/protocol/schemas/audit-event-v1.schema.json"
+    "audit_event": "/v1/protocol/schemas/audit-event-v1.schema.json",
+    "knowledge": "/v1/protocol/schemas/knowledge-v1.schema.json",
+    "knowledge-view": "/v1/protocol/schemas/knowledge-view-v1.schema.json",
+    "knowledge-receipt": "/v1/protocol/schemas/knowledge-receipt-v1.schema.json"
   },
   "transports": {
     "rest": {
@@ -99,5 +102,16 @@
     "automatic_closed_app_installation": false,
     "native_runtime_migration": false,
     "model_execution_orchestration": true
+  },
+  "extensions": {
+    "agent-continuity/knowledge/1": {
+      "capability": "knowledge_v1",
+      "read": "/v1/tasks/{taskID}/knowledge",
+      "write": "/v1/tasks/{taskID}/events",
+      "events": [
+        "knowledge.recorded",
+        "knowledge.applied"
+      ]
+    }
   }
 }

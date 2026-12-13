@@ -103,6 +103,14 @@ public struct UniversalEvent: Codable, Equatable, Sendable {
     }
 }
 
+// The server may omit artifact_refs and return null for root parent lists.
+// Keep the public SDK's non-optional arrays and portable signing semantics.
+fileprivate extension KeyedDecodingContainer where Key == UniversalEvent.CodingKeys {
+    func decode(_ type: [String].Type, forKey key: Key) throws -> [String] {
+        try decodeIfPresent(type, forKey: key) ?? []
+    }
+}
+
 public struct EventOptions: Sendable {
     public var branchID = "main"
     public var parentEventIDs: [String] = []
@@ -186,7 +194,7 @@ public enum PortableProtocol {
 }
 
 public enum SyncCapabilities {
-    public static let all = ["batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee"]
+    public static let all = ["batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee", "knowledge_v1"]
 }
 
 public struct SyncTaskState: Codable, Equatable, Sendable {
@@ -205,6 +213,11 @@ public struct SyncHelloRequest: Codable, Sendable {
 public struct Task: Codable, Sendable {
     public let taskID: String
     public let headEventIDs: [String]
+    public init(from decoder: Decoder) throws {
+        let data = try decoder.container(keyedBy: CodingKeys.self)
+        taskID = try data.decode(String.self, forKey: .taskID)
+        headEventIDs = try data.decodeIfPresent([String].self, forKey: .headEventIDs) ?? []
+    }
     enum CodingKeys: String, CodingKey { case taskID = "task_id", headEventIDs = "head_event_ids" }
 }
 
@@ -283,6 +296,7 @@ public actor AgentContinuityClient {
         guard content.count <= 8 * 1024 * 1024 else { throw SDKError.http(413, "Use resumable upload for content larger than 8 MiB") }
         return try await request("POST", "/v1/tasks/\(taskID.urlPath)/contents", body: ["artifact_id":artifactID,"version_id":versionID,"filename":filename,"content_type":contentType,"content_base64":content.base64EncodedString(),"parent_version_id":parentVersionID])
     }
+    public func knowledge(taskID: String) async throws -> JSONValue { try await request("GET", "/v1/tasks/\(taskID.urlPath)/knowledge") }
     public func continuityPackage(taskID: String, targetAgent: String = "generic") async throws -> JSONValue { try await request("GET", "/v1/tasks/\(taskID.urlPath)/continuity-package?agent=\(targetAgent.urlPath)") }
     public func createTask(title: String, objective: String, originDevice: String) async throws -> JSONValue { try await request("POST", "/v1/tasks", body: CreateTask(title: title, objective: objective, originDevice: originDevice)) }
     public func appendEvent(_ event: UniversalEvent) async throws -> JSONValue { try await request("POST", "/v1/tasks/\(event.taskID.urlPath)/events", body: event) }
@@ -396,6 +410,18 @@ public actor DeviceRuntime {
     }
 
     public func register() async throws -> JSONValue { try await client.registerDevice(identity) }
+    public func queueKnowledge(taskID: String, record: [String: JSONValue], options: EventOptions = EventOptions()) async throws -> UniversalEvent {
+        var payload = record
+        payload["profile"] = .string("agent-continuity/knowledge/1")
+        return try await queueEvent(taskID: taskID, eventType: "knowledge.recorded", payload: .object(payload), options: options)
+    }
+
+    public func queueKnowledgeReceipt(taskID: String, applied: [String], pending: [String], options: EventOptions = EventOptions()) async throws -> UniversalEvent {
+        try await queueEvent(taskID: taskID, eventType: "knowledge.applied", payload: .object([
+            "profile": .string("agent-continuity/knowledge/1"), "applied_event_ids": .array(applied.map(JSONValue.string)),
+            "pending_event_ids": .array(pending.map(JSONValue.string))]), options: options)
+    }
+
     public func queueEvent(taskID: String, eventType: String, payload: JSONValue, options initialOptions: EventOptions = EventOptions()) async throws -> UniversalEvent {
         var state = try await load(); state.sequence += 1
         var options = initialOptions

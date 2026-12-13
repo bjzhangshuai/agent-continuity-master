@@ -37,6 +37,7 @@ private const val SIGNATURE_PREFIX = "ac1."
 
 public val protocolJson: Json = Json {
     ignoreUnknownKeys = true
+    coerceInputValues = true // Null collection fields use their empty v1 defaults.
     encodeDefaults = true
     explicitNulls = false
 }
@@ -81,7 +82,7 @@ public data class UniversalEvent(
     @SerialName("provider_id") val providerId: String? = null,
     @SerialName("device_id") val deviceId: String,
     @SerialName("session_ref") val sessionRef: String? = null,
-    @SerialName("parent_event_ids") val parentEventIds: List<String>,
+    @SerialName("parent_event_ids") val parentEventIds: List<String> = emptyList(),
     @SerialName("logical_time") val logicalTime: LogicalTime,
     @SerialName("device_sequence") val deviceSequence: ULong,
     @SerialName("event_type") val eventType: String,
@@ -151,7 +152,7 @@ public object PortableProtocol {
 }
 
 public object SyncCapabilities {
-    public val all: List<String> = listOf("batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee")
+    public val all: List<String> = listOf("batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee", "knowledge_v1")
 }
 
 @Serializable
@@ -239,6 +240,7 @@ public class AgentContinuityClient(public val baseUrl: String, public var token:
     public fun listTasks(): JsonArray = requestJson("GET", "/v1/tasks").jsonObject["tasks"]!!.jsonArray
     public fun listDevices(): JsonArray = requestJson("GET", "/v1/devices").jsonObject["devices"]!!.jsonArray
     public fun listAgents(): JsonArray = requestJson("GET", "/v1/agents").jsonObject["agents"]!!.jsonArray
+    public fun knowledge(taskId: String): JsonObject = requestJson("GET", "/v1/tasks/${path(taskId)}/knowledge").jsonObject
     public fun continuityPackage(taskId: String, agent: String = "generic"): JsonObject = requestJson("GET", "/v1/tasks/${path(taskId)}/continuity-package?agent=${path(agent)}").jsonObject
     public fun syncHello(value: SyncHelloRequest): SyncHelloResponse = protocolJson.decodeFromJsonElement(requestJson("POST", "/v1/sync/hello", protocolJson.encodeToJsonElement(value)))
     public fun syncPush(deviceId: String, events: List<UniversalEvent>): SyncPushResponse = protocolJson.decodeFromJsonElement(requestJson("POST", "/v1/sync/push", buildJsonObject { put("device_id", deviceId); put("events", protocolJson.encodeToJsonElement(events)) }))
@@ -291,6 +293,16 @@ public data class SyncReport(var pushed: Int = 0, var duplicates: Int = 0, var r
 public class DeviceRuntime(public val client: AgentContinuityClient, public val identity: DeviceIdentity, public val accountId: String, private val store: RuntimeStore) {
     private val key = "runtime:${identity.deviceId}"
     public fun register(): JsonObject = client.registerDevice(identity)
+    public fun queueKnowledge(taskId: String, record: JsonObject, options: EventOptions = EventOptions()): UniversalEvent =
+        queueEvent(taskId, "knowledge.recorded", JsonObject(record + ("profile" to JsonPrimitive("agent-continuity/knowledge/1"))), options)
+
+    public fun queueKnowledgeReceipt(taskId: String, applied: List<String>, pending: List<String>, options: EventOptions = EventOptions()): UniversalEvent =
+        queueEvent(taskId, "knowledge.applied", buildJsonObject {
+            put("profile", JsonPrimitive("agent-continuity/knowledge/1"))
+            put("applied_event_ids", JsonArray(applied.map { JsonPrimitive(it) }))
+            put("pending_event_ids", JsonArray(pending.map { JsonPrimitive(it) }))
+        }, options)
+
     @Synchronized public fun queueEvent(taskId: String, eventType: String, payload: JsonElement, options: EventOptions = EventOptions()): UniversalEvent {
         val state = load(); state.sequence++
         val local = state.tasks.getOrPut(taskId) { LocalTaskState() }

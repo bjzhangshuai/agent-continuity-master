@@ -40,6 +40,8 @@ class TranscriptTest(unittest.TestCase):
         client = Mock()
         client.continuity_package.return_value = {
             "task": {"title": "Design"},
+            "events": [{"event_type": "knowledge.recorded", "payload": {"text": "old-CSV"}}],
+            "extensions": {"agent-continuity/knowledge/1": {"items": [{"key": "format", "status": "confirmed", "text": "new-JSONL"}]}},
             "bot_turns": [{"bot": "expert", "text": "Question", "reply": "Answer"}],
         }
         client.plans.return_value = {"status": {"daily_bot_replies_used": 1}}
@@ -49,6 +51,8 @@ class TranscriptTest(unittest.TestCase):
         instance.api = client
         markdown = instance.resume("task", write=False)["markdown"]
         self.assertIn("expert", markdown)
+        self.assertIn("new-JSONL", markdown)
+        self.assertNotIn("old-CSV", markdown)
         self.assertIn("Question", markdown)
         self.assertIn("Answer", markdown)
         self.assertEqual(instance.billing()["plans"]["status"]["daily_bot_replies_used"], 1)

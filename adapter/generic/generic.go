@@ -111,7 +111,8 @@ func (Adapter) Resume(_ context.Context, request adaptersdk.ResumeRequest) (adap
 	data, err := json.MarshalIndent(map[string]any{
 		"protocol_version":   adaptersdk.ContractVersion,
 		"task":               request.Task,
-		"events":             request.Events,
+		"events":             request.PromptEvents(),
+		"extensions":         request.Extensions,
 		"bot_turns":          request.BotTurns,
 		"execution_reports":  request.ExecutionReports,
 		"artifact_manifests": request.Artifacts,
@@ -119,7 +120,7 @@ func (Adapter) Resume(_ context.Context, request adaptersdk.ResumeRequest) (adap
 	if err != nil {
 		return adaptersdk.ResumeResult{}, err
 	}
-	return adaptersdk.ResumeResult{Mode: "rehydrate", Instructions: fmt.Sprintf("Continue the portable task from this continuity package. Preserve causal order, provenance, unresolved conflicts, and artifact hashes.\n%s", data)}, nil
+	return adaptersdk.ResumeResult{Mode: "rehydrate", Instructions: fmt.Sprintf("Continue the portable task from this continuity package. Preserve causal order, provenance, unresolved conflicts, and artifact hashes."+adaptersdk.KnowledgeGuidance+"\n%s", data)}, nil
 }
 
 type genericRecord struct {

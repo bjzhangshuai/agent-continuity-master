@@ -17,6 +17,26 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 class AgentContinuityTest {
+    @Test fun localKnowledgeHandoff() {
+        val task = System.getenv("ACP_LIVE_TASK") ?: return
+        val client = AgentContinuityClient(System.getenv("ACP_LIVE_URL"), System.getenv("ACP_LIVE_TOKEN"))
+        val runtime = DeviceRuntime(client, DeviceIdentity.generate("Android"), System.getenv("ACP_LIVE_ACCOUNT"), MemoryRuntimeStore())
+        runtime.register()
+        runtime.syncOnce()
+        val items = client.knowledge(task).getValue("items") as kotlinx.serialization.json.JsonArray
+        val current = items.single { it.jsonObject.getValue("key").jsonPrimitive.content == "report.format" }.jsonObject
+        assertEquals("confirmed", current.getValue("status").jsonPrimitive.content)
+        assertEquals("JSONL", current.getValue("text").jsonPrimitive.content)
+        val id = current.getValue("event_id").jsonPrimitive.content
+        runtime.queueKnowledge(task, buildJsonObject {
+            put("key", "kotlin.review"); put("kind", "next_action"); put("state", "proposed"); put("text", "Check Kotlin")
+            put("evidence_event_ids", kotlinx.serialization.json.JsonArray(listOf(current.getValue("event_id"))))
+            put("supersedes_event_ids", kotlinx.serialization.json.JsonArray(emptyList()))
+        })
+        runtime.queueKnowledgeReceipt(task, listOf(id), emptyList())
+        assertEquals(2, runtime.syncOnce().pushed)
+    }
+
     @Test fun billingUsesStableKeyAndAuthenticatedStatement() {
         val seen = mutableListOf<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -64,5 +84,10 @@ class AgentContinuityTest {
         val runtime = DeviceRuntime(AgentContinuityClient("http://127.0.0.1:18080"), identity, "acct_1", MemoryRuntimeStore())
         runtime.queueEvent("task_1", "progress.updated", buildJsonObject { put("percent", 20) })
         assertEquals(1, runtime.pendingEvents().size)
+        val record = kotlinx.serialization.json.Json.parseToJsonElement("""{"key":"format","kind":"fact","state":"confirmed","text":"JSONL","evidence_event_ids":["a"],"supersedes_event_ids":[]}""") as kotlinx.serialization.json.JsonObject
+        val knowledge = runtime.queueKnowledge("task_1", record)
+        val receipt = runtime.queueKnowledgeReceipt("task_1", listOf(knowledge.eventId), emptyList())
+        assertEquals("knowledge.recorded", knowledge.eventType)
+        assertEquals(listOf(knowledge.eventId), receipt.parentEventIds)
     }
 }

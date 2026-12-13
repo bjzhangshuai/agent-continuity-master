@@ -15,8 +15,11 @@ runtime = DeviceRuntime(client, identity, account_id, MemoryStore())
 runtime.register()
 task = client.create_task("Cross-device SDK E2E", "Python creates; TypeScript continues", origin_device=identity.device_id)
 event = runtime.queue_event(task["task_id"], "human.message.created", {"text": "来自 Python 设备的上下文", "progress": 45})
+knowledge = runtime.queue_knowledge(task["task_id"], {"key": "report.format", "kind": "constraint", "state": "confirmed",
+    "text": "JSONL", "evidence_event_ids": [event["event_id"]], "supersedes_event_ids": []})
 report = runtime.sync_once()
-assert report["pushed"] == 1
+assert report["pushed"] == 2
+assert client.knowledge(task["task_id"])["items"][0]["event_id"] == knowledge["event_id"]
 plans = client.plans()
 turn_id = ""
 if plans["test_mode"] and plans["bots_enabled"] and plans["catalog"]["version"] == "demo-v2":

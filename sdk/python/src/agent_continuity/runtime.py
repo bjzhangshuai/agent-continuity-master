@@ -71,11 +71,12 @@ def generate_device_identity(name: str, device_id: str = "") -> DeviceIdentity:
 
 def portable_event_signing_bytes(event: Mapping[str, Any]) -> bytes:
     logical = event["logical_time"]
+    parents = event.get("parent_event_ids")
     fields = [
         "AC-EVENT-1", _portable_string(str(event["event_id"])), _portable_string(str(event["task_id"])), _portable_string(str(event["branch_id"])),
         _portable_string(str(event["account_id"])), _portable_string(str(event.get("participant_id", ""))), _portable_string(str(event.get("agent_id", ""))),
         _portable_string(str(event.get("provider_id", ""))), _portable_string(str(event["device_id"])), _portable_string(str(event.get("session_ref", ""))),
-        _portable_strings(list(event.get("parent_event_ids", []))), str(logical["wall_time_ms"]), str(logical.get("counter", 0)), _portable_string(str(logical["node"])),
+        _portable_strings([] if parents is None else list(parents)), str(logical["wall_time_ms"]), str(logical.get("counter", 0)), _portable_string(str(logical["node"])),
         str(event["device_sequence"]), _portable_string(str(event["event_type"])), _portable_string(str(event["schema_version"])), _portable_string(str(event["content_type"])),
         _portable_string(str(event["content_digest"])), _b64(_wire_json(event.get("payload"), missing="payload" not in event)), _portable_strings(list(event.get("artifact_refs", []))),
         str(_epoch_millis(str(event["created_at_client"]))), _portable_string(str(event["idempotency_key"])), _b64(_wire_json(event.get("extensions"), missing="extensions" not in event)),
@@ -119,7 +120,7 @@ def _portable_sync_hello_bytes(value: Mapping[str, Any]) -> bytes:
 def sign_sync_hello(identity: DeviceIdentity, tasks: list[Mapping[str, Any]], *, client_version: str = "python/0.1.0", now: datetime | None = None) -> dict[str, Any]:
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     value: dict[str, Any] = {
-        "protocol_versions": ["1.0"], "capabilities": ["batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee"],
+        "protocol_versions": ["1.0"], "capabilities": ["batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee", "knowledge_v1"],
         "client_version": client_version, "device_id": identity.device_id, "nonce": _b64(secrets.token_bytes(24)),
         "timestamp": timestamp.isoformat().replace("+00:00", "Z"), "tasks": list(tasks),
     }
@@ -190,6 +191,13 @@ class DeviceRuntime:
 
     def register(self) -> dict[str, Any]:
         return self.client.register_device(self.identity.to_dict())
+
+    def queue_knowledge(self, task_id: str, record: Mapping[str, Any], **options: Any) -> dict[str, Any]:
+        return self.queue_event(task_id, "knowledge.recorded", {**record, "profile": "agent-continuity/knowledge/1"}, **options)
+
+    def queue_knowledge_receipt(self, task_id: str, applied: list[str], pending: list[str], **options: Any) -> dict[str, Any]:
+        return self.queue_event(task_id, "knowledge.applied", {"profile": "agent-continuity/knowledge/1",
+            "applied_event_ids": applied, "pending_event_ids": pending}, **options)
 
     def queue_event(self, task_id: str, event_type: str, payload: Any, **options: Any) -> dict[str, Any]:
         state = self._load()

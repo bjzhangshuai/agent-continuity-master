@@ -45,9 +45,18 @@ task_id=$(printf %s "$producer" | jq -r .task_id)
 turn_id=$(printf %s "$producer" | jq -r .turn_id)
 consumer=$(CONTINUITY_E2E_TURN_ID="$turn_id" CONTINUITY_E2E_URL="$base_url" CONTINUITY_E2E_TOKEN="$access_token" CONTINUITY_E2E_ACCOUNT_ID="$account_id" CONTINUITY_E2E_TASK_ID="$task_id" node tests/device-e2e/typescript_consumer.mjs)
 
+if [ "${CONTINUITY_ALL_SDKS:-0}" = 1 ]; then
+  export ACP_LIVE_URL="$base_url" ACP_LIVE_TOKEN="$access_token" ACP_LIVE_TASK="$task_id" ACP_LIVE_ACCOUNT="$account_id"
+  (cd sdk/swift && swift run AgentContinuitySelfTest)
+  (cd sdk/dotnet && dotnet run --project tests/AgentContinuity.Tests/AgentContinuity.Tests.csproj)
+  (cd sdk/kotlin && ./gradlew --no-daemon test --rerun-tasks --tests '*localKnowledgeHandoff')
+  go test -tags device_e2e -count=1 -v ./tests/e2e -run '^TestSDKKnowledgeRelay$'
+fi
 event_count=$(curl --fail --silent --show-error "$base_url/v1/tasks/$task_id/events?include_payload=true" -H "Authorization: Bearer $access_token" | jq '.events | length')
-test "$event_count" -ge 2
+test "$event_count" -ge 4
 mcp_output=$(printf '%s\n%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | AGENTCLOUD_API_URL="$base_url" AGENTCLOUD_TOKEN="$access_token" bin/agentcloud mcp stdio)
-printf %s "$mcp_output" | grep -q 'continuity.get'
+for tool in continuity.get knowledge.get knowledge.append; do
+  printf '%s' "$mcp_output" | grep -Fq "$tool"
+done
 
 printf 'Python producer: %s\nTypeScript consumer: %s\nCross-device events: %s\nMCP stdio: passed\n' "$producer" "$consumer" "$event_count"

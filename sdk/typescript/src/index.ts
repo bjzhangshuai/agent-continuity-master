@@ -23,7 +23,7 @@ export interface UniversalEvent {
   branch_id: string;
   account_id: string;
   device_id: string;
-  parent_event_ids: string[];
+  parent_event_ids: string[] | null;
   logical_time: {wall_time_ms: number; counter: number; node: string};
   device_sequence: number;
   event_type: string;
@@ -106,7 +106,28 @@ export interface BotTurn {
   created_at: string;
 }
 
+export const knowledgeProfile = "agent-continuity/knowledge/1";
+export interface KnowledgeRecord {
+  key: string;
+  kind: "fact" | "constraint" | "decision" | "assumption" | "open_question" | "next_action";
+  state: "proposed" | "confirmed" | "withdrawn";
+  text: string;
+  evidence_event_ids: string[];
+  supersedes_event_ids: string[];
+  valid_until?: string;
+}
+export interface KnowledgeView {
+  profile: typeof knowledgeProfile;
+  task_id: string;
+  generated_at: string;
+  items: (KnowledgeRecord & {event_id: string; branch_id: string; device_id: string; account_id: string;
+    status: KnowledgeRecord["state"] | "conflict" | "expired"})[];
+  superseded_event_ids?: string[];
+  unverified_event_ids?: string[];
+  receipt_event_ids?: string[];
+}
 export interface ContinuityPackage {
+  extensions?: {[knowledgeProfile]?: KnowledgeView; [key: string]: unknown};
   bot_turns?: BotTurn[];
   protocol_version: string;
   schema_version: string;
@@ -274,6 +295,10 @@ export class Client {
   async listEvents(taskID: string, after = 0, includePayload = true): Promise<UniversalEvent[]> {
     const value = await this.request<{events: UniversalEvent[]}>("GET", `/v1/tasks/${encodeURIComponent(taskID)}/events?after=${after}&include_payload=${includePayload}`);
     return value.events;
+  }
+
+  knowledge(taskID: string): Promise<KnowledgeView> {
+    return this.request("GET", `/v1/tasks/${encodeURIComponent(taskID)}/knowledge`);
   }
 
   continuityPackage(taskID: string, targetAgent = "generic"): Promise<ContinuityPackage> {
@@ -496,7 +521,7 @@ export function portableEventSigningBytes(event: UniversalEvent): Uint8Array {
     "AC-EVENT-1", portableString(event.event_id), portableString(event.task_id), portableString(event.branch_id),
     portableString(event.account_id), portableString(String(event.participant_id ?? "")), portableString(String(event.agent_id ?? "")),
     portableString(String(event.provider_id ?? "")), portableString(event.device_id), portableString(String(event.session_ref ?? "")),
-    portableStrings(event.parent_event_ids), String(event.logical_time.wall_time_ms), String(event.logical_time.counter), portableString(event.logical_time.node),
+    portableStrings(event.parent_event_ids ?? []), String(event.logical_time.wall_time_ms), String(event.logical_time.counter), portableString(event.logical_time.node),
     String(event.device_sequence), portableString(event.event_type), portableString(event.schema_version), portableString(event.content_type), portableString(event.content_digest),
     base64url(encoder.encode(wireJSON(event.payload))), portableStrings((event.artifact_refs as string[] | undefined) ?? []),
     String(Date.parse(event.created_at_client)), portableString(event.idempotency_key), base64url(encoder.encode(wireJSON(event.extensions))),
@@ -506,7 +531,7 @@ export function portableEventSigningBytes(event: UniversalEvent): Uint8Array {
 
 export async function signSyncHello(identity: DeviceIdentity, tasks: SyncTaskState[], clientVersion = `typescript/${SDK_VERSION}`, now = new Date()): Promise<Record<string, unknown>> {
   const value = {
-    protocol_versions: ["1.0"], capabilities: ["batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee"],
+    protocol_versions: ["1.0"], capabilities: ["batch_push", "cursor_pull", "missing_discovery", "artifact_manifests", "reconciliation", "e2ee", "knowledge_v1"],
     client_version: clientVersion, device_id: identity.device_id, nonce: base64url(crypto.getRandomValues(new Uint8Array(24))), timestamp: now.toISOString(), tasks,
   };
   const privateKey = await crypto.subtle.importKey("pkcs8", asArrayBuffer(fromBase64url(identity.signing_private_key)), {name: "Ed25519"}, false, ["sign"]);
@@ -531,6 +556,14 @@ export class DeviceRuntime {
   ) {}
 
   async register(): Promise<Record<string, unknown>> { return this.client.registerDevice(this.identity); }
+
+  queueKnowledge(taskID: string, record: KnowledgeRecord, options: Parameters<DeviceRuntime["queueEvent"]>[3] = {}) {
+    return this.queueEvent(taskID, "knowledge.recorded", {...record, profile: knowledgeProfile}, options);
+  }
+
+  queueKnowledgeReceipt(taskID: string, applied: string[], pending: string[], options: Parameters<DeviceRuntime["queueEvent"]>[3] = {}) {
+    return this.queueEvent(taskID, "knowledge.applied", {profile: knowledgeProfile, applied_event_ids: applied, pending_event_ids: pending}, options);
+  }
 
   async queueEvent(taskID: string, eventType: string, payload: unknown, options: Omit<Parameters<typeof buildSignedEvent>[0], "identity" | "accountID" | "taskID" | "eventType" | "payload" | "sequence" | "parentEventIDs"> & {parentEventIDs?: string[]} = {}): Promise<UniversalEvent> {
     const state = await this.load();

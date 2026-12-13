@@ -178,3 +178,9 @@ affinity: {}
 topologySpreadConstraints: []
 platform:
   superAdminAccountIDs: ""
+
+# Optional deployment credential. No issuer traffic without this Secret.
+license:
+  existingSecret: ""
+  peers: []
+  port: 8443

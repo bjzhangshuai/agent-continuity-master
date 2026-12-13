@@ -92,9 +92,16 @@ class ClientTest(unittest.TestCase):
         public_padding = "=" * (-len(identity.signing_public_key) % 4)
         public_key = Ed25519PublicKey.from_public_bytes(base64.urlsafe_b64decode(identity.signing_public_key + public_padding))
         public_key.verify(signature, portable_event_signing_bytes(event))
+        # An empty parent array may round-trip as JSON null in a v1 package.
+        public_key.verify(signature, portable_event_signing_bytes({**event, "parent_event_ids": None}))
         runtime = DeviceRuntime(Client("http://127.0.0.1:1"), identity, "acct_1", MemoryStore())
         runtime.queue_event("task_1", "progress.updated", {"percent": 25})
         self.assertEqual(len(runtime.pending_events()), 1)
+        k = runtime.queue_knowledge("task_1", {"key": "format", "kind": "fact", "state": "confirmed", "text": "JSONL",
+            "evidence_event_ids": [runtime.pending_events()[0]["event_id"]], "supersedes_event_ids": []})
+        self.assertEqual(k["payload"]["profile"], "agent-continuity/knowledge/1")
+        receipt = runtime.queue_knowledge_receipt("task_1", [k["event_id"]], [])
+        self.assertEqual(receipt["parent_event_ids"], [k["event_id"]])
 
 
 if __name__ == "__main__":

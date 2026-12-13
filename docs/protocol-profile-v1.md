@@ -1,6 +1,8 @@
 # Agent Continuity Profile 1
 
-Status: project-owned integration contract, revision 2026-11-07. This is not an industry standard or certification. Changes preserve AC-EVENT-1 / AC-SYNC-HELLO-1 signatures and existing protocol 1.0 wire messages.
+[Chinese wire protocol baseline](protocol/agent-continuity-v1.zh-CN.md) · [Knowledge v1 and conformance examples](protocol/knowledge-v1.zh-CN.md)
+
+Status: project-owned integration contract, revision 2026-12-13. This is not an industry standard or certification. Changes preserve AC-EVENT-1 / AC-SYNC-HELLO-1 signatures and existing protocol 1.0 wire messages.
 
 ## Discovery and contracts
 
@@ -33,16 +35,18 @@ See [plan and bot allowances](plans-and-bots.zh-CN.md) for UTC resets, quota err
 
 | Layer | Existing ecosystem | Current implementation |
 |---|---|---|
-| Agent tools | MCP | HTTP/stdio tool subset pinned to 2025-06-18; current vendor revisions need separate conformance work |
-| Agent delegation | A2A | `/v1/a2a` legacy custom signed-event gateway; not A2A 1.0 compatible |
+| Agent tools | MCP | HTTP tools and stdio bridge. Read the supported versions from discovery and negotiate the subset implemented by the host |
+| Agent delegation | A2A | `/a2a/v1` JSON-RPC execution subset. The separate `/v1/a2a` gateway accepts legacy custom signed-event requests |
 | Durable offline task continuity | This profile | Task/Event/DAG/Artifact/device identity/sync/rehydration |
 | Telemetry | OpenTelemetry | OTLP/W3C tracing and metrics; full GenAI semantic convention mapping not claimed |
 | Consumption and cash | This profile + provider APIs | Usage/invoice/payment/refund/credit-note contracts; no generic cross-merchant settlement protocol |
 
-Official references: [A2A 1.0 specification](https://a2a-protocol.org/v1.0.0/specification/), [MCP versioning](https://modelcontextprotocol.io/specification/versioning), [OpenTelemetry conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/). A future A2A bridge should use standard Message/Task/Artifact and versioned extensions for signed Continuity envelopes, preserve auth/cancellation/errors, and pass independent client tests. Renaming an existing endpoint is not conformance.
+Official references: [A2A 1.0 specification](https://a2a-protocol.org/v1.0.0/specification/), [MCP versioning](https://modelcontextprotocol.io/specification/versioning), [OpenTelemetry conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/). Execution interoperability is tested in `internal/httpapi/standards_test.go`. Signed Continuity event exchange uses the task APIs or the corresponding MCP tools. Discovery declares the supported subset.
 
 ## Conformance and evolution
 
 Run `python scripts/test-protocol-contracts.py` with jsonschema 4.26.0. It exercises REST, sync, MCP and legacy JSON-RPC against the server, validates emitted packages/usage/audit, and rejects invalid envelopes. It is a Continuity contract suite, not the MCP/A2A industry's certification suite.
+
+Run `CONTINUITY_ALL_SDKS=1 make test-device-sdk` for a live six-device knowledge relay in Rancher Desktop. Run `python3 scripts/test-knowledge-draft.py` for the optional single-branch knowledge reference. It checks transport and projection separately.
 
 SDK authors also run portable signature vectors in `pkg/protocol/portable_test.go` and each SDK's tests. New Agent adapters implement Detect/Discover/Capture/Resume and pass the shared adapter compatibility suite; add real-app version evidence before listing native support. Release contract changes with a changelog, pinned schemas, cross-language tests and backward-compatible migration. Independent vendors can propose RFCs and conformance fixtures; ecosystem adoption and governance remain future work.

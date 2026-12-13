@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -223,6 +224,46 @@ func (c *Client) ListEvents(ctx context.Context, taskID string, after uint64, in
 	err := c.Do(ctx, http.MethodGet, path, nil, &result)
 	return result.Events, err
 }
+func (c *Client) Knowledge(ctx context.Context, taskID string) (protocol.KnowledgeView, error) {
+	var v protocol.KnowledgeView
+	err := c.Do(ctx, http.MethodGet, "/v1/tasks/"+url.PathEscape(taskID)+"/knowledge", nil, &v)
+	return v, err
+}
+
+// AppendKnowledge signs a fresh revision or explicit host receipt. The caller
+// supplies the same task, device, sequence, parents and retry ID as AppendEvent.
+func (c *Client) AppendKnowledge(ctx context.Context, e protocol.Event, payload any, key ed25519.PrivateKey) (protocol.AppendResult, error) {
+	switch k := payload.(type) {
+	case protocol.KnowledgeRecord:
+		k.Profile = protocol.KnowledgeProfile
+		if k.Supersedes == nil {
+			k.Supersedes = []string{}
+		}
+		e.Type = protocol.KnowledgeRecorded
+		payload = k
+	case protocol.KnowledgeReceipt:
+		k.Profile = protocol.KnowledgeProfile
+		if k.Applied == nil {
+			k.Applied = []string{}
+		}
+		if k.Pending == nil {
+			k.Pending = []string{}
+		}
+		e.Type = protocol.KnowledgeApplied
+		payload = k
+	default:
+		return protocol.AppendResult{}, protocol.ErrKnowledge
+	}
+	e.Payload, _ = json.Marshal(payload)
+	e.ContentType = "application/json"
+	e.ContentDigest = protocol.Digest(e.Payload)
+	e.SchemaVersion = protocol.SchemaVersion
+	if err := protocol.SignPortableEvent(&e, key); err != nil {
+		return protocol.AppendResult{}, err
+	}
+	return c.AppendEvent(ctx, e)
+}
+
 func (c *Client) ContinuityPackage(ctx context.Context, taskID, agent string) (protocol.ContinuityPackage, error) {
 	var result protocol.ContinuityPackage
 	path := "/v1/tasks/" + url.PathEscape(taskID) + "/continuity-package?agent=" + url.QueryEscape(agent)

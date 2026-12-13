@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agent-continuity/agent-continuity-master/internal/license"
 	"github.com/agent-continuity/agent-continuity-master/internal/metering"
 	"github.com/agent-continuity/agent-continuity-master/internal/operations"
 	"github.com/agent-continuity/agent-continuity-master/internal/plans"
@@ -20,6 +21,7 @@ import (
 )
 
 type Store struct {
+	installation             license.Installation
 	policy                   plans.Policy
 	quotas                   map[string]*quota
 	spent                    map[string]int64
@@ -85,7 +87,11 @@ type Store struct {
 }
 
 func New() *Store {
-	return &Store{
+	id, err := protocol.NewID("acp")
+	if err != nil {
+		panic(err)
+	}
+	return &Store{installation: license.Installation{ID: id, Started: time.Now().UTC()},
 		policy: plans.Policy{Free: plans.DefaultFree(), TestMode: true}, quotas: map[string]*quota{}, spent: map[string]int64{},
 		portalLogins: map[string]tenancy.Login{}, portalSessions: map[string]tenancy.Session{},
 		billingDocuments:  map[string]protocol.BillingDocument{},
@@ -313,6 +319,9 @@ func (s *Store) AppendEvent(_ context.Context, event protocol.Event) (protocol.A
 		return protocol.AppendResult{}, storage.ErrSequenceReplay
 	}
 
+	if err := protocol.ValidateKnowledge(task.AccountID, event, s.events[event.TaskID], s.now()); err != nil {
+		return protocol.AppendResult{}, err
+	}
 	conflicts := make([]protocol.Conflict, 0)
 	for _, parent := range event.ParentEventIDs {
 		if existing, ok := s.eventIDs[parent]; !ok || existing.TaskID != event.TaskID {
@@ -329,6 +338,13 @@ func (s *Store) AppendEvent(_ context.Context, event protocol.Event) (protocol.A
 	event.ReceivedAtServer = s.now().UTC()
 	usage := metering.AcceptedEvent(event, task.AccountID, task.OrganizationID)
 	if usage.Metric == "sync.message" {
+		if !s.installation.Status(event.ReceivedAtServer).Multi {
+			for _, v := range s.events[event.TaskID] {
+				if metering.IsMessage(v.Type) {
+					return protocol.AppendResult{}, license.ErrRequired
+				}
+			}
+		}
 		v, q := s.limits(task.AccountID, task.OrganizationID, event.ReceivedAtServer)
 		credit, err := plans.Credit(v)
 		if err != nil {
@@ -359,6 +375,7 @@ func (s *Store) AppendEvent(_ context.Context, event protocol.Event) (protocol.A
 			break
 		}
 	}
+	task.EventCount = int64(len(s.events[task.ID]))
 	task.UpdatedAt = event.ReceivedAtServer
 	s.tasks[task.ID] = task
 	s.branches[branchKey(event.TaskID, event.BranchID)] = branch
@@ -761,4 +778,19 @@ func cloneArtifact(value protocol.Artifact) protocol.Artifact {
 	value.Metadata = append([]byte(nil), value.Metadata...)
 	value.EncryptionMetadata = append([]byte(nil), value.EncryptionMetadata...)
 	return value
+}
+
+func (s *Store) Installation(ctx context.Context) (license.Installation, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.installation, nil
+}
+func (s *Store) StoreLicense(ctx context.Context, token string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.installation.Accept(token, s.now()); err != nil {
+		return err
+	}
+	s.installation.Token = token
+	return nil
 }

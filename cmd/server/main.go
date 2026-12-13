@@ -21,6 +21,7 @@ import (
 	"github.com/agent-continuity/agent-continuity-master/internal/httpapi"
 	"github.com/agent-continuity/agent-continuity-master/internal/identity"
 	"github.com/agent-continuity/agent-continuity-master/internal/kms"
+	"github.com/agent-continuity/agent-continuity-master/internal/license"
 	"github.com/agent-continuity/agent-continuity-master/internal/observability"
 	"github.com/agent-continuity/agent-continuity-master/internal/payments"
 	"github.com/agent-continuity/agent-continuity-master/internal/plans"
@@ -267,6 +268,22 @@ func main() {
 	server := &http.Server{Addr: cfg.ListenAddress, Handler: api.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 1 << 20}
 	stopCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	if file := os.Getenv("CONTINUITY_LICENSE_CONFIG_FILE"); file != "" {
+		go func() {
+			for {
+				wait := time.Hour
+				if err := license.Refresh(stopCtx, store, file); err != nil {
+					logger.Warn("license refresh failed; retaining last verified lease")
+					wait = time.Minute
+				}
+				select {
+				case <-stopCtx.Done():
+					return
+				case <-time.After(wait):
+				}
+			}
+		}()
+	}
 	api.StartBackground(stopCtx)
 	go func() {
 		<-stopCtx.Done()

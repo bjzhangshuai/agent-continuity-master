@@ -6,6 +6,16 @@ info:
 servers: [{url: 'http://127.0.0.1:8080'}]
 security: [{bearerAuth: []}, {portalSession: []}]
 paths:
+  /v1/license:
+    get:
+      security: [{bootstrapToken: []}]
+      summary: Read deployment ID, trial deadline and verified multi-message entitlement
+      responses: {'200': {description: Deployment status without secrets}, '403': {$ref: '#/components/responses/Error'}}
+  /v1/license/refresh:
+    post:
+      security: [{bootstrapToken: []}]
+      summary: Refresh a signed lease from the preconfigured HTTPS issuer
+      responses: {'200': {description: Deployment status}, '403': {$ref: '#/components/responses/Error'}, '409': {description: No activation configured}, '502': {description: Refresh failed}}
   /v1/storage/config:
     get:
       summary: Non-sensitive archive configuration (no cloud credentials)
@@ -296,6 +306,11 @@ paths:
       responses: {'201': {description: Task created, content: {application/json: {schema: {$ref: '#/components/schemas/Task'}}}}}
   /v1/tasks/{taskID}:
     get: {parameters: [{$ref: '#/components/parameters/TaskID'}], responses: {'200': {description: Task}, '403': {$ref: '#/components/responses/Error'}}}
+  /v1/tasks/{taskID}/knowledge:
+    get:
+      parameters: [{$ref: '#/components/parameters/TaskID'}]
+      description: Current knowledge by branch with evidence, conflicts, expiry and receipt IDs. Write signed knowledge.recorded and knowledge.applied events through the events endpoint.
+      responses: {'200': {description: Agent Continuity knowledge v1 view, content: {application/json: {schema: {$ref: './schemas/knowledge-view-v1.schema.json'}}}}, '403': {$ref: '#/components/responses/Error'}}
   /v1/tasks/{taskID}/events:
     get:
       parameters: [{$ref: '#/components/parameters/TaskID'}, {name: after, in: query, schema: {type: integer}}, {name: include_payload, in: query, schema: {type: boolean, default: true}}]
@@ -303,7 +318,7 @@ paths:
     post:
       parameters: [{$ref: '#/components/parameters/TaskID'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: './schemas/task-state-v1.schema.json#/$defs/event'}}}}
-      responses: {'201': {description: Event accepted}, '200': {description: Duplicate accepted idempotently}, '429': {description: message_quota_exceeded}, '409': {$ref: '#/components/responses/Error'}}
+      responses: {'201': {description: Event accepted}, '400': {description: Invalid signed event or invalid_knowledge}, '403': {description: Access denied or deployment_license_required}, '200': {description: Duplicate accepted idempotently}, '429': {description: message_quota_exceeded}, '409': {$ref: '#/components/responses/Error'}}
   /v1/tasks/{taskID}/branches:
     get: {parameters: [{$ref: '#/components/parameters/TaskID'}], responses: {'200': {description: Task DAG branches}}}
     post: {parameters: [{$ref: '#/components/parameters/TaskID'}], responses: {'201': {description: Branch created}}}

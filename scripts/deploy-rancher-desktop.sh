@@ -112,10 +112,15 @@ helm test "$release-infra" --kube-context "$context" --namespace "$namespace" --
 python3 "$repository_dir/scripts/preflight-helm.py" --context "$context" \
   --namespace "$namespace" --release "$release" --values "$values"
 
+# Keep the activation Secret reference and approved issuer peers across upgrades.
+# This contains only Helm references. Credentials remain in the mounted Secret.
+license_values=$(helm get values "$release" --kube-context "$context" --namespace "$namespace" -o json 2>/dev/null | jq -c '.license // {}') || license_values=
+if [ -z "$license_values" ]; then license_values='{}'; fi
 helm upgrade --install "$release" "$chart" \
   --kube-context "$context" \
   --namespace "$namespace" \
   --values "$values" \
+  --set-json "license=$license_values" \
   --set-string image.buildID="$image_id" \
   --set-string treasury.ownerAccountID="$treasury_owner" \
   --set-string platform.superAdminAccountIDs="$platform_admins" \

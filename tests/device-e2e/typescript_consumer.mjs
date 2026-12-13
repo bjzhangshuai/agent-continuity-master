@@ -14,11 +14,19 @@ const first = await runtime.syncOnce();
 assert.ok(first.pulled >= 1);
 assert.ok((await runtime.receivedEvents()).some(event => event.task_id === taskID && event.payload?.text === "来自 Python 设备的上下文"));
 
+const view = await client.knowledge(taskID);
+const current = view.items.find(item => item.branch_id === "main" && item.key === "report.format");
+assert.equal(current.status, "confirmed");
+assert.equal(current.text, "JSONL");
+const sample = JSON.stringify({progress: 70}) + "\n";
+assert.equal(JSON.parse(sample.trim()).progress, 70);
+const receipt = await runtime.queueKnowledgeReceipt(taskID, [current.event_id], []);
 const agent = await client.createAgent({name: "CodeBuddy on tablet", provider: "codebuddy", model: "codebuddy", capabilities: ["capture", "rehydrate"]});
 await client.bindTaskAgent(taskID, {agent_id: String(agent.agent_id), resume_mode: "rehydrate", capabilities: ["capture", "rehydrate"]});
 const event = await runtime.queueEvent(taskID, "agent.message.created", {text: "TypeScript 设备已接续任务", progress: 70}, {agentID: String(agent.agent_id), providerID: "codebuddy"});
 const second = await runtime.syncOnce();
-assert.equal(second.pushed, 1);
+assert.equal(second.pushed, 2);
+assert.deepEqual((await client.continuityPackage(taskID)).extensions[view.profile].receipt_event_ids, [receipt.event_id]);
 const turnID = process.env.CONTINUITY_E2E_TURN_ID;
 if (turnID) {
   const plans = await client.plans();

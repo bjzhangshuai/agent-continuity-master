@@ -162,6 +162,9 @@ class Client:
         query = urlencode({"after": after, "include_payload": str(include_payload).lower()})
         return self.request("GET", f"/v1/tasks/{quote(task_id, safe='')}/events?{query}")["events"]
 
+    def knowledge(self, task_id: str) -> dict[str, Any]:
+        return self.request("GET", f"/v1/tasks/{quote(task_id, safe='')}/knowledge")
+
     def continuity_package(self, task_id: str, target_agent: str = "generic") -> dict[str, Any]:
         return self.request("GET", f"/v1/tasks/{quote(task_id, safe='')}/continuity-package?{urlencode({'agent': target_agent})}")
 

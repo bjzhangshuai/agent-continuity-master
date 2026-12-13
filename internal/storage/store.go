@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agent-continuity/agent-continuity-master/internal/billing"
+	"github.com/agent-continuity/agent-continuity-master/internal/license"
 	"github.com/agent-continuity/agent-continuity-master/internal/operations"
 	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/tenancy"
@@ -26,6 +27,7 @@ var (
 )
 
 type Store interface {
+	license.Repository
 	ConfigurePlans(context.Context, plans.Policy) error
 	PlanStatus(context.Context, string, string) (protocol.PlanStatus, error)
 	ReserveTransfer(context.Context, string, string, int64) (time.Duration, error)

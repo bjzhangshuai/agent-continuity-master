@@ -1,5 +1,11 @@
 # Agent Continuity
 
+[Agent 任务与知识接续协议 1.0](docs/protocol/agent-continuity-v1.zh-CN.md) 整理了现有的签名事件、同步、快照及恢复规则。[知识接续扩展 v1](docs/protocol/knowledge-v1.zh-CN.md) 定义事实、约束、来源、替代、撤回及应用回执。六种 SDK 可在同一任务接力。
+
+[部署授权与开源体验说明](docs/deployment-license.zh-CN.md) 说明官方构建的运行策略。首次部署或升级到迁移 019 时开始 14 天多条接续体验，之后未授权部署每任务可同步一条消息。已有历史仍可读取。授权只解除部署级限制，租户套餐与计费规则保持不变。源码继续采用 [Apache-2.0](LICENSE)。
+
+[Deployment licensing](docs/deployment-license.zh-CN.md) gives the default server a 14-day multi-message trial starting with migration 019. After the trial, unlicensed deployments accept one sync message per task. Reads, exports and retries remain available. A deployment license leaves tenant pricing and quotas intact. Source code remains under Apache-2.0.
+
 [机器人工作台](docs/bot-studio.zh-CN.md) 介绍机器人发布、社交渠道、多模型协作、私聊记忆、知识库及模型预算。
 
 [按条同步、制品云空间、带宽和机器人套餐](docs/plans-and-bots.zh-CN.md) 提供套餐模板、下单与退款流程、社交平台绑定和部署验收步骤。

@@ -31,6 +31,7 @@ import (
 	"github.com/agent-continuity/agent-continuity-master/internal/commerce"
 	"github.com/agent-continuity/agent-continuity-master/internal/identity"
 	"github.com/agent-continuity/agent-continuity-master/internal/kms"
+	"github.com/agent-continuity/agent-continuity-master/internal/license"
 	"github.com/agent-continuity/agent-continuity-master/internal/observability"
 	"github.com/agent-continuity/agent-continuity-master/internal/orchestration"
 	"github.com/agent-continuity/agent-continuity-master/internal/payments"
@@ -243,6 +244,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/tasks/{taskID}/qr-invitations", s.createQRInvitation)
 	mux.HandleFunc("DELETE /v1/invitations/{invitationID}", s.revokeInvitation)
 	mux.HandleFunc("POST /v1/invitations/accept", s.acceptInvitation)
+	mux.HandleFunc("GET /v1/tasks/{taskID}/knowledge", s.knowledge)
 	mux.HandleFunc("GET /v1/tasks/{taskID}/continuity-package", s.continuityPackage)
 	mux.HandleFunc("POST /v1/sync/hello", s.syncHello)
 	mux.HandleFunc("POST /v1/sync/push", s.syncPush)
@@ -271,6 +273,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/marketplace/transactions/{transactionID}/authorize", s.authorizeMarketplaceTransaction)
 	mux.HandleFunc("POST /v1/marketplace/transactions/{transactionID}/complete", s.completeMarketplaceTransaction)
 	mux.HandleFunc("POST /v1/marketplace/transactions/{transactionID}/cancel", s.cancelMarketplaceTransaction)
+	mux.HandleFunc("GET /v1/license", s.deploymentLicense)
+	mux.HandleFunc("POST /v1/license/refresh", s.deploymentLicense)
 	mux.HandleFunc("GET /.well-known/agent-card.json", s.standardAgentCard)
 	mux.HandleFunc("GET /.well-known/agent-continuity.json", s.protocolDiscovery)
 	mux.HandleFunc("GET /v1/protocol/schemas/{name}", s.protocolSchema)
@@ -1052,6 +1056,10 @@ func writeInternal(w http.ResponseWriter, err error) {
 }
 func writeStorageError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, license.ErrRequired):
+		writeError(w, 403, "deployment_license_required", err.Error())
+	case errors.Is(err, protocol.ErrKnowledge):
+		writeError(w, 400, "invalid_knowledge", err.Error())
 	case errors.Is(err, plans.ErrMessages), errors.Is(err, plans.ErrReplies):
 		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(time.Now().UTC().Truncate(24*time.Hour).Add(24*time.Hour)).Seconds())+1))
 		code := "message_quota_exceeded"

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agent-continuity/agent-continuity-master/internal/archive"
+	"github.com/agent-continuity/agent-continuity-master/internal/license"
 	"github.com/agent-continuity/agent-continuity-master/internal/metering"
 	"github.com/agent-continuity/agent-continuity-master/internal/plans"
 	"github.com/agent-continuity/agent-continuity-master/internal/storage"
@@ -291,6 +292,28 @@ func (s *Store) appendEvent(ctx context.Context, value protocol.Event) (protocol
 	}
 	var heads []string
 	_ = json.Unmarshal(headsRaw, &heads)
+	if protocol.IsKnowledge(value) {
+		// Keep the causal graph and knowledge payloads only. Ordinary messages
+		// can be large and their contents are never needed to check references.
+		rows, err := tx.Query(ctx, `SELECT event_id,branch_id,account_id,parent_event_ids,event_type,content_type,
+ CASE WHEN event_type IN ('knowledge.recorded','knowledge.applied') THEN payload
+ WHEN payload IS NULL OR payload='null'::bytea OR octet_length(payload)=0 THEN NULL ELSE 'true' END
+ FROM events WHERE task_id=$1`, value.TaskID)
+		if err != nil {
+			return protocol.AppendResult{}, err
+		}
+		history, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (protocol.Event, error) {
+			v := protocol.Event{TaskID: value.TaskID}
+			err := row.Scan(&v.EventID, &v.BranchID, &v.AccountID, &v.ParentEventIDs, &v.Type, &v.ContentType, &v.Payload)
+			return v, err
+		})
+		if err != nil {
+			return protocol.AppendResult{}, err
+		}
+		if err := protocol.ValidateKnowledge(taskAccount, value, history, s.now()); err != nil {
+			return protocol.AppendResult{}, err
+		}
+	}
 	var branchHeads []string
 	_ = json.Unmarshal(branchHeadsRaw, &branchHeads)
 	conflicts := make([]protocol.Conflict, 0)
@@ -330,6 +353,19 @@ func (s *Store) appendEvent(ctx context.Context, value protocol.Event) (protocol
 	value.ReceivedAtServer = received
 	usage := metering.AcceptedEvent(value, taskAccount, taskOrganization)
 	if usage.Metric == "sync.message" {
+		i, err := installation(tx.QueryRow(ctx, installationSQL))
+		if err != nil {
+			return protocol.AppendResult{}, err
+		}
+		if !i.Status(received).Multi {
+			var prior bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE task_id=$1 AND event_id<>$2 AND event_type=ANY($3))`, value.TaskID, value.EventID, metering.MessageTypes).Scan(&prior); err != nil {
+				return protocol.AppendResult{}, err
+			}
+			if prior {
+				return protocol.AppendResult{}, license.ErrRequired
+			}
+		}
 		if err = charge(ctx, tx, plans.Scope(taskAccount, taskOrganization), received, nil); err != nil {
 			return protocol.AppendResult{}, err
 		}

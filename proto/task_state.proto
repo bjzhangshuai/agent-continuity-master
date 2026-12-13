@@ -52,6 +52,7 @@ message ContinuityPackage {
 	repeated TaskEvent events = 5; repeated ArtifactManifest artifacts = 6; repeated string capabilities = 7;
 	repeated TaskBranch branches = 8; repeated TaskParticipant participants = 9; repeated TaskAgentBinding agent_bindings = 10;
 	repeated Conflict conflicts = 11; repeated TaskSnapshot snapshots = 12;
+ google.protobuf.Struct extensions = 13;
 }
 
 message ListTasksRequest { int32 limit = 1; }
